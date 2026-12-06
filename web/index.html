@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>RIPCLOUD · tu música en tu nube</title>
+    <meta name="description" content="Nube personal de música: sube tus canciones una vez y escúchalas en streaming desde cualquier dispositivo." />
+    <meta name="theme-color" content="#0A0A0A" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="RIPCLOUD" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/proyecto/ripcloud/manifest.webmanifest" />
+    <link rel="icon" href="/proyecto/ripcloud/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/proyecto/ripcloud/icons/apple-touch-icon.png" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Saltar al contenido</a>
+
+    <div id="app" class="app" data-state="loading">
+      <nav class="side" aria-label="Principal">
+        <a class="wordmark" href="#/biblioteca" aria-label="RIPCLOUD, ir a la biblioteca">RIPCLOUD</a>
+        <ul class="side-nav" role="list" data-nav></ul>
+        <div class="side-foot" data-side-foot></div>
+      </nav>
+
+      <main id="main" class="main" tabindex="-1"></main>
+
+      <section class="player" aria-label="Reproductor" data-player hidden></section>
+
+      <nav class="tabs" aria-label="Secciones" data-tabs></nav>
+    </div>
+
+    <dialog id="now" class="now" aria-label="Reproduciendo"></dialog>
+    <dialog id="dialog" class="dlg"></dialog>
+    <div id="menu" class="menu" popover></div>
+    <div class="toasts" data-toasts aria-live="polite"></div>
+    <audio id="audio" preload="metadata" playsinline></audio>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ripcloud",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-23",
+  "workers_dev": true,
+  // La interfaz compilada vive en dist/proyecto/ripcloud/; el Worker solo atiende /api.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+    "run_worker_first": ["/proyecto/ripcloud/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ripcloud-db",
+      "database_id": "c79dc0dc-8498-478d-8678-b34ff2015004",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "AUDIO", "bucket_name": "ripcloud-audio" }
+  ],
+  "routes": [
+    { "pattern": "pedrogomez.dev/proyecto/ripcloud", "zone_name": "pedrogomez.dev" },
+    { "pattern": "pedrogomez.dev/proyecto/ripcloud/*", "zone_name": "pedrogomez.dev" },
+    { "pattern": "www.pedrogomez.dev/proyecto/ripcloud", "zone_name": "pedrogomez.dev" },
+    { "pattern": "www.pedrogomez.dev/proyecto/ripcloud/*", "zone_name": "pedrogomez.dev" }
+  ],
+  "observability": { "enabled": true }
+}
