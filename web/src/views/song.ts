@@ -1,14 +1,15 @@
 import { api, errorMessage, type Song, type Version } from '../api';
-import { deleteSongFlow, replaceSong, shareThing, addToPlaylistFlow } from '../actions';
+import { addToPlaylistFlow, deleteSongFlow, publicLinkItems, replaceSong } from '../actions';
 import { h, icon, iconButton } from '../dom';
 import { bytes, date, plural, time } from '../format';
 import { go } from '../nav';
 import { onPlayer, player, playList, switchVersion } from '../player';
 import { isDemo, loadSongs, on, songById, store } from '../store';
-import { confirmDialog, promptDialog, toast } from '../ui';
+import { confirmDialog, promptDialog, toast, type MenuItem } from '../ui';
 import { ACCEPT, enqueue } from '../uploader';
 import { WaveScrubber } from '../waveform';
-import { backLink, busy, errorState, type Dispose } from './common';
+import { backLink, busy, errorState, topbar, type Dispose } from './common';
+import { artistLine } from '../songlist';
 
 export function renderSong(root: HTMLElement, id: string): Dispose {
   const offs: Dispose[] = [];
@@ -31,7 +32,8 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
   return () => offs.forEach((f) => f());
 
   function view(song: Song): HTMLElement {
-    const demo = isDemo();
+    // La demo y las canciones compartidas conmigo son de solo lectura.
+    const demo = isDemo() || !!song.shared;
     const active = song.versions.find((v) => v.id === song.activeVersionId) ?? song.versions[0];
     const preview = new WaveScrubber({ label: 'Forma de onda de la versión activa', onSeek: () => {} });
     preview.el.removeAttribute('role');
@@ -61,20 +63,36 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
       },
     });
 
+    const menuItems = (): MenuItem[] => {
+      if (song.shared) return [{ label: 'Añadir a una playlist', icon: 'playlist', action: () => void addToPlaylistFlow(song) }];
+      if (isDemo()) return publicLinkItems('song', song.id);
+      return [
+        { label: 'Añadir a una playlist', icon: 'playlist', action: () => void addToPlaylistFlow(song) },
+        ...publicLinkItems('song', song.id),
+        {
+          label: 'Borrar canción',
+          icon: 'trash',
+          danger: true,
+          action: async () => {
+            if (await deleteSongFlow(song)) go('#/biblioteca');
+          },
+        },
+      ];
+    };
+
     return h(
       'div',
       { class: 'view' },
-      backLink('#/biblioteca', 'Biblioteca'),
+      topbar('#/biblioteca', 'Biblioteca', menuItems().length ? menuItems : null, `Opciones de ${song.title}`),
       h(
         'header',
-        { class: 'view-head' },
-        h('div', {}, h('h1', { class: 'view-title', id: 'view-title' }, song.title), h('p', { class: 'view-sub' }, `${song.artist || 'Artista desconocido'} · ${plural(song.versions.length, 'versión', 'versiones')}`)),
+        { class: 'detail-head' },
+        h('h1', { class: 'view-title', id: 'view-title' }, song.title),
+        h('p', { class: 'view-sub' }, `${artistLine(song)} · ${plural(song.versions.length, 'versión', 'versiones')}`),
         h(
           'div',
-          { class: 'view-actions' },
+          { class: 'action-row' },
           h('button', { type: 'button', class: 'play-btn play-btn--accent', 'aria-label': `Reproducir ${song.title}`, onclick: () => playList([song], 0, { source: song.title }) }, icon('play')),
-          demo ? null : h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => void shareThing('song', song.id) }, icon('link'), 'Compartir'),
-          demo ? null : h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => void addToPlaylistFlow(song) }, icon('playlist'), 'A playlist'),
         ),
       ),
       h('div', { class: 'song-hero' }, preview.el),
@@ -85,7 +103,7 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
           'div',
           { class: 'view-head', style: 'margin-bottom:12px' },
           h('h2', { class: 'section-title', id: 'ver-title', style: 'margin:0' }, 'Versiones'),
-          demo ? null : h('button', { type: 'button', class: 'btn btn--primary', onclick: () => fileInput.click() }, icon('upload'), 'Subir nueva versión'),
+          demo ? null : h('button', { type: 'button', class: 'btn btn--ghost btn--compact', 'aria-label': 'Subir una nueva versión', onclick: () => fileInput.click() }, icon('upload'), 'Subir versión'),
         ),
         fileInput,
         h('ul', { class: 'cards', role: 'list' }, ...song.versions.slice().reverse().map((v) => versionRow(song, v))),
@@ -124,24 +142,6 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
           save,
         ),
       ),
-      demo
-        ? null
-        : h(
-        'section',
-        { class: 'section' },
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn--danger',
-            onclick: async () => {
-              if (await deleteSongFlow(song)) go('#/biblioteca');
-            },
-          },
-          icon('trash'),
-          'Borrar canción',
-        ),
-      ),
     );
   }
 
@@ -167,7 +167,7 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
             }
           },
         }),
-        isActive || isDemo()
+        isActive || (isDemo() || !!song.shared)
           ? null
           : h(
               'button',
@@ -186,7 +186,7 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
               },
               'Hacer activa',
             ),
-        isDemo()
+        (isDemo() || !!song.shared)
           ? null
           : iconButton('edit', `Renombrar ${v.label}`, {
           onclick: async () => {
@@ -202,7 +202,7 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
             }
           },
         }),
-        isDemo()
+        (isDemo() || !!song.shared)
           ? null
           : iconButton('trash', `Borrar ${v.label}`, {
           onclick: async () => {

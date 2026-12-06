@@ -121,9 +121,14 @@ export async function publicShare(ctx: Ctx): Promise<Response> {
 
 export async function publicStream(ctx: Ctx): Promise<Response> {
   const share = await loadShare(ctx);
-  const v = await ctx.env.DB.prepare('SELECT * FROM versions WHERE id = ? AND user_id = ?')
-    .bind(ctx.params.versionId, share.user_id)
-    .first<VersionRow>();
+  // En una playlist puede haber canciones de lanzamientos compartidos con su dueño:
+  // ahí basta con que la canción esté en la playlist (y al dejar de ser miembro se quitan).
+  const v =
+    share.kind === 'playlist'
+      ? await ctx.env.DB.prepare('SELECT * FROM versions WHERE id = ?').bind(ctx.params.versionId).first<VersionRow>()
+      : await ctx.env.DB.prepare('SELECT * FROM versions WHERE id = ? AND user_id = ?')
+          .bind(ctx.params.versionId, share.user_id)
+          .first<VersionRow>();
   if (!v) throw new HttpError(404, 'Esa versión no forma parte del enlace.');
   const allowed =
     share.kind === 'song'
@@ -143,7 +148,7 @@ export async function publicStream(ctx: Ctx): Promise<Response> {
 export async function publicCover(ctx: Ctx): Promise<Response> {
   const share = await loadShare(ctx);
   const ref = `${ctx.params.user}/${ctx.params.file}`;
-  if (ctx.params.user !== share.user_id) throw new HttpError(404, 'Esa portada no forma parte del enlace.');
+  if (share.kind !== 'playlist' && ctx.params.user !== share.user_id) throw new HttpError(404, 'Esa portada no forma parte del enlace.');
   const { songs, cover } = await sharedSongs(ctx, share);
   const refs = new Set((await songsWithVersions(ctx.env, songs)).map((s) => s.cover));
   if (coverRef(cover) !== ref && !refs.has(ref)) throw new HttpError(404, 'Esa portada no forma parte del enlace.');

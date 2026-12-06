@@ -101,6 +101,40 @@ async function main() {
   check('GET portada → 200 imagen', r.status === 200 && (r.headers.get('content-type') ?? '').startsWith('image/'),
     `HTTP ${r.status} ${r.headers.get('content-type')}`);
 
+  // ── Compartir el lanzamiento con otro usuario registrado ──
+  r = await api('PUT', `/releases/${releaseId}/items`, { json: { songIds: [songId] } });
+  check('añadir la canción al lanzamiento', r.status === 200, `HTTP ${r.status}`);
+  const friend = client();
+  const friendName = `amigo_${Math.random().toString(36).slice(2, 10)}`;
+  r = await friend('POST', '/auth/register', { json: { username: friendName, password } });
+  const friendId = r.data?.user?.id;
+  check('registro del segundo usuario', r.status === 201 && friendId, `HTTP ${r.status}`);
+  r = await api('POST', `/releases/${releaseId}/members`, { json: { username: 'no_existe_nadie_asi' } });
+  check('compartir con usuario inexistente → 404', r.status === 404, `HTTP ${r.status}`);
+  r = await api('POST', `/releases/${releaseId}/members`, { json: { username: friendName.toUpperCase() } });
+  check('el dueño comparte el lanzamiento (sin distinguir mayúsculas)', r.status === 201, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
+  r = await friend('GET', '/releases');
+  const seen = (r.data?.releases ?? []).find((x) => x.id === releaseId);
+  check('el miembro lo ve en /releases con shared:true y owner', seen?.shared === true && seen?.owner === username, JSON.stringify(seen));
+  r = await friend('GET', '/songs');
+  check('la canción compartida sale en su biblioteca', (r.data?.songs ?? []).some((x) => x.id === songId && x.shared === true), `HTTP ${r.status}`);
+  r = await friend('GET', `/versions/${versionId}/stream`, { headers: { range: 'bytes=0-99' } });
+  check('el miembro hace stream → 206', r.status === 206, `HTTP ${r.status}`);
+  r = await friend('GET', `/covers/${cover}`);
+  check('el miembro ve la portada', r.status === 200, `HTTP ${r.status}`);
+  r = await friend('GET', '/me');
+  check('lo compartido no cuenta en su cuota', r.data?.user?.usedBytes === 0, JSON.stringify(r.data));
+  r = await friend('PATCH', `/releases/${releaseId}`, { json: { title: 'Mío' } });
+  check('el miembro recibe 403 al renombrar', r.status === 403, `HTTP ${r.status}`);
+  r = await friend('DELETE', `/releases/${releaseId}`);
+  check('el miembro recibe 403 al borrar', r.status === 403, `HTTP ${r.status}`);
+  r = await api('DELETE', `/releases/${releaseId}/members/${friendId}`);
+  check('el dueño lo quita', r.status === 200, `HTTP ${r.status}`);
+  r = await friend('GET', '/releases');
+  check('el miembro deja de verlo', !(r.data?.releases ?? []).some((x) => x.id === releaseId), JSON.stringify(r.data));
+  r = await friend('GET', `/versions/${versionId}/stream`, { headers: { range: 'bytes=0-99' } });
+  check('y su stream da 403/404', r.status === 403 || r.status === 404, `HTTP ${r.status}`);
+
   r = await api('POST', '/shares', { json: { kind: 'song', targetId: songId } });
   const token = r.data?.token ?? r.data?.share?.token;
   check('compartir canción', (r.status === 201 || r.status === 200) && token, `HTTP ${r.status} ${JSON.stringify(r.data)}`);

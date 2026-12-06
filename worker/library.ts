@@ -1,3 +1,4 @@
+import { SHARED_SONG_IDS } from './access';
 import type { Env } from './env';
 import { HttpError, json, readJson, requireUser, str, type Ctx } from './http';
 
@@ -110,10 +111,18 @@ async function ownVersion(ctx: Ctx, id: string): Promise<VersionRow> {
 
 export async function listSongs(ctx: Ctx): Promise<Response> {
   const user = requireUser(ctx);
-  const { results } = await ctx.env.DB.prepare('SELECT * FROM songs WHERE user_id = ? ORDER BY created_at DESC')
-    .bind(user.id)
-    .all<SongRow>();
-  return json({ songs: await songsWithVersions(ctx.env, results) });
+  // Las propias y las de los lanzamientos que otros me han compartido (marcadas con `shared`).
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT s.*, u.username AS owner_name FROM songs s JOIN users u ON u.id = s.user_id
+      WHERE s.user_id = ? OR s.id IN (${SHARED_SONG_IDS})
+      ORDER BY s.created_at DESC`,
+  )
+    .bind(user.id, user.id)
+    .all<SongRow & { owner_name: string }>();
+  const dtos = await songsWithVersions(ctx.env, results);
+  return json({
+    songs: dtos.map((d, i) => ({ ...d, shared: results[i].user_id !== user.id, owner: results[i].owner_name })),
+  });
 }
 
 export async function patchSong(ctx: Ctx): Promise<Response> {

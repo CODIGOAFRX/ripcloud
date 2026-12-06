@@ -30,6 +30,10 @@ export interface Song {
   /** Portada efectiva (la del álbum o la propia), como `usuario/archivo`; null = se usa la onda. */
   cover: string | null;
   releaseId: string | null;
+  /** true si la canción es de otro usuario y me llega por un lanzamiento compartido. */
+  shared?: boolean;
+  /** Usuario dueño (solo en /songs). */
+  owner?: string;
   activeVersionId: string | null;
   createdAt: number;
   versions: Version[];
@@ -46,12 +50,21 @@ export type ReleaseKind = 'album' | 'singles';
 
 export interface Release {
   id: string;
+  /** Usuario dueño; con `shared` = true, me lo ha compartido. */
+  owner: string;
+  shared: boolean;
   title: string;
   kind: ReleaseKind;
   cover: string | null;
   releaseDate: string | null;
   createdAt: number;
   songIds: string[];
+}
+
+export interface Member {
+  userId: string;
+  username: string;
+  addedAt: number;
 }
 
 export interface Share {

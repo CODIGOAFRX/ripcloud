@@ -29,9 +29,10 @@ export function renderLibrary(root: HTMLElement): Dispose {
   const draw = () => {
     disposeList();
     const songs = store.songs ?? [];
-    const total = songs.reduce((n, s) => n + s.versions.reduce((m, v) => m + v.sizeBytes, 0), 0);
+    // Lo compartido conmigo no ocupa mi espacio: no suma.
+    const total = songs.filter((s) => !s.shared).reduce((n, s) => n + s.versions.reduce((m, v) => m + v.sizeBytes, 0), 0);
     head.replaceChildren(
-      viewHead('Biblioteca', songs.length ? `${plural(songs.length, 'canción', 'canciones')} · ${bytes(total)}` : null, songs.length
+      viewHead('Biblioteca', songs.length ? [plural(songs.length, 'canción', 'canciones'), total ? bytes(total) : null].filter(Boolean).join(' · ') : null, songs.length
         ? [
             h('button', { type: 'button', class: 'play-btn play-btn--accent', 'aria-label': 'Reproducir toda la biblioteca', onclick: () => playList(songs, 0, { source: 'Biblioteca' }) }, icon('play')),
             h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => playList(songs, 0, { source: 'Biblioteca', shuffle: true }) }, icon('shuffle'), 'Aleatorio'),

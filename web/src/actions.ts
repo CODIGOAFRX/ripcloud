@@ -57,6 +57,43 @@ export async function shareThing(kind: 'song' | 'playlist' | 'release', targetId
   }
 }
 
+/**
+ * Opciones de enlace público para el menú ⋯: copiar (lo crea si no existe) y, si existe, retirarlo.
+ * La demo solo puede copiar un enlace que ya exista.
+ */
+export function publicLinkItems(kind: 'song' | 'playlist' | 'release', targetId: string): MenuItem[] {
+  const existing = store.shares?.find((s) => s.kind === kind && s.targetId === targetId);
+  const items: MenuItem[] = [];
+  if (existing) {
+    items.push({
+      label: 'Copiar enlace público',
+      icon: 'link',
+      action: async () => {
+        if (await copyText(shareUrl(existing.token))) toast('Enlace copiado. Quien lo abra podrá escucharlo sin cuenta.');
+        else toast(`Enlace: ${shareUrl(existing.token)}`);
+      },
+    });
+    if (!isDemo()) {
+      items.push({
+        label: 'Retirar enlace público',
+        icon: 'close',
+        action: async () => {
+          try {
+            await api('DELETE', `/shares/${existing.token}`);
+            await loadShares(true);
+            toast('Enlace retirado: ya no se puede abrir.');
+          } catch (err) {
+            toast(errorMessage(err), 'error');
+          }
+        },
+      });
+    }
+  } else if (!isDemo()) {
+    items.push({ label: 'Copiar enlace público', icon: 'link', action: () => void shareThing(kind, targetId) });
+  }
+  return items;
+}
+
 export async function deleteSongFlow(song: Song): Promise<boolean> {
   const ok = await confirmDialog({
     title: `¿Borrar «${song.title}»?`,
@@ -162,11 +199,14 @@ export function replaceSong(updated: Song): void {
 
 export function songMenu(song: Song, extra: MenuItem[] = []): MenuItem[] {
   // La demo es de solo lectura: solo se ofrece lo que el servidor le deja hacer.
-  if (isDemo()) return [{ label: 'Ver canción y versiones', icon: 'versions', action: () => go(`#/cancion/${song.id}`) }];
+  const view: MenuItem = { label: 'Ver canción y versiones', icon: 'versions', action: () => go(`#/cancion/${song.id}`) };
+  if (isDemo()) return [view, ...publicLinkItems('song', song.id)];
+  // Canción de un lanzamiento compartido: se escucha y se añade a mis playlists, nada más.
+  if (song.shared) return [view, { label: 'Añadir a una playlist', icon: 'playlist', action: () => void addToPlaylistFlow(song) }];
   return [
-    { label: 'Ver canción y versiones', icon: 'versions', action: () => go(`#/cancion/${song.id}`) },
+    view,
     { label: 'Añadir a una playlist', icon: 'playlist', action: () => void addToPlaylistFlow(song) },
-    { label: 'Compartir enlace', icon: 'link', action: () => void shareThing('song', song.id) },
+    ...publicLinkItems('song', song.id),
     ...extra,
     { label: 'Borrar canción', icon: 'trash', danger: true, action: () => void deleteSongFlow(song) },
   ];

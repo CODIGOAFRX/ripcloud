@@ -124,7 +124,10 @@ export interface MenuItem {
   danger?: boolean;
 }
 
+let closeMenuListener: (() => void) | null = null;
+
 export function openMenu(anchor: HTMLElement, items: MenuItem[], label: string): void {
+  closeMenuListener?.();
   const menu = document.getElementById('menu') as HTMLElement;
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', label);
@@ -138,6 +141,8 @@ export function openMenu(anchor: HTMLElement, items: MenuItem[], label: string):
           class: it.danger ? 'menu-item menu-item--danger' : 'menu-item',
           onclick: () => {
             menu.hidePopover();
+            // El evento toggle llega tarde si la acción abre un diálogo: el botón deja de marcarse ya
+            anchor.setAttribute('aria-expanded', 'false');
             it.action();
           },
         },
@@ -146,15 +151,22 @@ export function openMenu(anchor: HTMLElement, items: MenuItem[], label: string):
       ),
     ),
   );
+  // En móvil es una hoja inferior (CSS) con el nombre del menú arriba; en escritorio, junto al botón.
+  const sheet = window.matchMedia('(max-width: 899px)').matches;
+  menu.classList.toggle('menu--sheet', sheet);
+  if (sheet) menu.prepend(h('p', { class: 'menu-title', 'aria-hidden': 'true' }, label));
+  menu.style.left = '';
+  menu.style.top = '';
   menu.showPopover();
-  // Se coloca junto al botón, dentro de la ventana.
-  const r = anchor.getBoundingClientRect();
-  const mw = menu.offsetWidth;
-  const mh = menu.offsetHeight;
-  const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
-  const below = r.bottom + 4 + mh < window.innerHeight - 8;
-  menu.style.left = `${left}px`;
-  menu.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - mh - 4)}px`;
+  if (!sheet) {
+    const r = anchor.getBoundingClientRect();
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
+    const below = r.bottom + 4 + mh < window.innerHeight - 8;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - mh - 4)}px`;
+  }
   anchor.setAttribute('aria-expanded', 'true');
   const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button')];
   buttons[0]?.focus();
@@ -168,16 +180,20 @@ export function openMenu(anchor: HTMLElement, items: MenuItem[], label: string):
     else return;
     e.preventDefault();
   };
-  menu.addEventListener(
-    'toggle',
-    (e) => {
-      if ((e as ToggleEvent).newState === 'closed') {
-        anchor.setAttribute('aria-expanded', 'false');
-        if (menu.contains(document.activeElement) || document.activeElement === document.body) anchor.focus();
-      }
-    },
-    { once: true },
-  );
+  const onToggle = (e: Event) => {
+    if ((e as ToggleEvent).newState === 'closed') {
+      menu.removeEventListener('toggle', onToggle);
+      closeMenuListener = null;
+      anchor.setAttribute('aria-expanded', 'false');
+      if (menu.contains(document.activeElement) || document.activeElement === document.body) anchor.focus();
+    }
+  };
+  closeMenuListener = () => {
+    menu.removeEventListener('toggle', onToggle);
+    anchor.setAttribute('aria-expanded', 'false');
+    closeMenuListener = null;
+  };
+  menu.addEventListener('toggle', onToggle);
 }
 
 // ───────── cuota ─────────

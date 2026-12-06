@@ -64,6 +64,7 @@ export async function adminDeleteUser(ctx: Ctx): Promise<Response> {
   await ctx.env.DB.batch([
     ctx.env.DB.prepare('DELETE FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id = ?)').bind(id),
     ctx.env.DB.prepare('DELETE FROM playlists WHERE user_id = ?').bind(id),
+    ctx.env.DB.prepare('DELETE FROM release_members WHERE user_id = ? OR release_id IN (SELECT id FROM releases WHERE user_id = ?)').bind(id, id),
     ctx.env.DB.prepare('DELETE FROM release_items WHERE release_id IN (SELECT id FROM releases WHERE user_id = ?)').bind(id),
     ctx.env.DB.prepare('DELETE FROM releases WHERE user_id = ?').bind(id),
     ctx.env.DB.prepare('DELETE FROM shares WHERE user_id = ?').bind(id),

@@ -39,7 +39,7 @@ export function songArt(song: Song, token?: string, size: 'row' | 'bar' = 'row')
 /** Portada grande (lanzamientos, vista reproduciendo); hueco neutro si no hay imagen. */
 export function bigCover(ref: string | null, token?: string, alt = ''): HTMLElement {
   if (!ref) return h('div', { class: 'cover cover--empty', 'aria-hidden': 'true' });
-  return h('img', { class: 'cover cover--big', src: coverUrl(ref, token), alt, decoding: 'async' });
+  return h('img', { class: 'cover cover--big', src: coverUrl(ref, token), alt, decoding: 'async', draggable: 'false' });
 }
 
 /**

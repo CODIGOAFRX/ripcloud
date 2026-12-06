@@ -1,5 +1,6 @@
 import { MB, type Env, type UserRow } from './env';
 import { HttpError, newId, requireUser, type Ctx } from './http';
+import { canReadCover } from './access';
 import { freeObjects } from './library';
 
 export const MAX_COVER_BYTES = 5 * MB;
@@ -70,6 +71,9 @@ export async function serveCover(env: Env, key: string): Promise<Response> {
 /** GET /covers/:user/:id — solo portadas propias. */
 export async function getCover(ctx: Ctx): Promise<Response> {
   const user = requireUser(ctx);
-  if (ctx.params.user !== user.id) throw new HttpError(404, 'Esa portada no existe.');
-  return serveCover(ctx.env, `covers/${ctx.params.user}/${ctx.params.file}`);
+  const key = `covers/${ctx.params.user}/${ctx.params.file}`;
+  if (ctx.params.user !== user.id && !(await canReadCover(ctx.env, user.id, key))) {
+    throw new HttpError(404, 'Esa portada no existe.');
+  }
+  return serveCover(ctx.env, key);
 }

@@ -23,6 +23,7 @@ export function spokenTime(seconds: number): string {
 }
 
 export function bytes(n: number): string {
+  if (n <= 0) return '0 MB';
   if (n < 1024 * 1024) return `${nf0.format(Math.max(1, n / 1024))} KB`;
   if (n < 1024 ** 3) return `${nf1.format(n / 1024 / 1024)} MB`;
   return `${nf1.format(n / 1024 ** 3)} GB`;

@@ -1,3 +1,4 @@
+import { SHARED_SONG_IDS } from './access';
 import { HttpError, json, newId, now, readJson, requireUser, str, type Ctx } from './http';
 
 interface PlaylistRow {
@@ -80,9 +81,9 @@ export async function putPlaylistItems(ctx: Ctx): Promise<Response> {
     for (let i = 0; i < ids.length; i += 90) {
       const chunk = ids.slice(i, i + 90);
       const { results } = await ctx.env.DB.prepare(
-        `SELECT id FROM songs WHERE user_id = ? AND id IN (${chunk.map(() => '?').join(',')})`,
+        `SELECT id FROM songs WHERE (user_id = ? OR id IN (${SHARED_SONG_IDS})) AND id IN (${chunk.map(() => '?').join(',')})`,
       )
-        .bind(p.user_id, ...chunk)
+        .bind(p.user_id, p.user_id, ...chunk)
         .all<{ id: string }>();
       results.forEach((r) => owned.add(r.id));
     }

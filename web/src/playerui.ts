@@ -203,12 +203,199 @@ function mountNow(): void {
       h('section', { class: 'now-queue', 'aria-labelledby': 'queue-title' }, h('h3', { class: 'section-title', id: 'queue-title' }, 'A continuación'), refs.nowQueue),
     ),
   );
+  attachNowSwipeDismiss(d);
+}
+
+let nowAnim: Animation | null = null;
+
+function cancelNowAnim(d: HTMLDialogElement): void {
+  if (nowAnim) {
+    nowAnim.cancel();
+    nowAnim = null;
+  }
+  d.classList.remove('is-swiping', 'is-closing');
+  d.style.transform = '';
+  d.style.removeProperty('--swipe-backdrop');
+}
+
+/**
+ * En vista móvil (<= 899 px) o táctil, arrastrar hacia abajo desde la portada o cabecera
+ * desplaza la hoja y la cierra con una salida fluida desde la posición donde sueltas.
+ */
+function attachNowSwipeDismiss(d: HTMLDialogElement): void {
+  const isMobileLayout = () => window.matchMedia('(max-width: 899px)').matches;
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canStartFrom = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return false;
+    if (d.scrollTop > 0) return false;
+    if (target.closest('button, input, label, a, .scrubber')) return false;
+    return Boolean(target.closest('.now-art, .now-head, .now-top'));
+  };
+
+  d.addEventListener('close', () => {
+    if (!d.classList.contains('is-closing')) cancelNowAnim(d);
+  });
+
+  const startGesture = (startX: number, startY: number) => {
+    let state: 'pending' | 'dragging' | 'aborted' = 'pending';
+    let lastY = startY;
+    let lastT = performance.now();
+    let velocity = 0;
+    let offset = 0;
+
+    const move = (x: number, y: number, prevent: () => void) => {
+      if (state === 'aborted') return;
+      const dx = x - startX;
+      const dy = y - startY;
+      if (state === 'pending') {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        if (dy > 6 && dy > Math.abs(dx) * 1.2 && d.scrollTop <= 0) {
+          cancelNowAnim(d);
+          state = 'dragging';
+          d.classList.add('is-swiping');
+        } else {
+          state = 'aborted';
+          return;
+        }
+      }
+      prevent();
+      const now = performance.now();
+      const dt = now - lastT;
+      if (dt > 0) velocity = velocity * 0.35 + ((y - lastY) / dt) * 0.65;
+      lastY = y;
+      lastT = now;
+      offset = Math.max(0, dy);
+      const progress = Math.min(1, offset / Math.max(1, window.innerHeight));
+      d.style.transform = `translateY(${offset}px)`;
+      d.style.setProperty('--swipe-backdrop', String(Math.max(0, 1 - progress * 1.15)));
+    };
+
+    const end = (cancelled: boolean) => {
+      if (state !== 'dragging') return;
+      const vh = Math.max(1, window.innerHeight);
+      const threshold = Math.min(140, vh * 0.22);
+      const shouldClose = !cancelled && (offset >= threshold || (velocity > 0.45 && offset >= 32));
+      const reduce = reducedMotion();
+
+      if (shouldClose) {
+        if (reduce) {
+          cancelNowAnim(d);
+          d.close();
+          return;
+        }
+        const ratio = Math.max(0, vh - offset) / vh;
+        const base = 240 + ratio * 120;
+        const duration = Math.round(Math.max(190, Math.min(340, velocity > 0.8 ? base * 0.72 : base)));
+        d.classList.add('is-closing');
+        d.style.setProperty('--close-dur', `${duration}ms`);
+        d.style.setProperty('--swipe-backdrop', '0');
+        d.style.transform = 'translateY(100%)';
+        const anim = d.animate(
+          [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(100%)' }],
+          { duration, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' },
+        );
+        nowAnim = anim;
+        anim.finished
+          .then(() => {
+            if (nowAnim !== anim) return;
+            d.close();
+            anim.cancel();
+            nowAnim = null;
+            d.style.transform = '';
+            d.style.removeProperty('--swipe-backdrop');
+            d.style.removeProperty('--close-dur');
+            requestAnimationFrame(() => d.classList.remove('is-swiping', 'is-closing'));
+          })
+          .catch(() => {});
+        return;
+      }
+
+      // Vuelve suavemente a su sitio si no llegó al umbral.
+      d.style.transform = '';
+      d.style.removeProperty('--swipe-backdrop');
+      if (reduce || offset < 1) {
+        d.classList.remove('is-swiping');
+        return;
+      }
+      const anim = d.animate(
+        [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0px)' }],
+        { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
+      nowAnim = anim;
+      anim.finished
+        .then(() => {
+          if (nowAnim !== anim) return;
+          nowAnim = null;
+          d.classList.remove('is-swiping');
+        })
+        .catch(() => {});
+    };
+
+    return { move, end };
+  };
+
+  // Táctil (iPhone / Android): touchmove no pasivo para impedir pull-to-refresh al bajar.
+  let touchGesture: ReturnType<typeof startGesture> | null = null;
+  d.addEventListener(
+    'touchstart',
+    (e: TouchEvent) => {
+      if (e.touches.length !== 1 || !canStartFrom(e.target)) return;
+      const t = e.touches[0];
+      touchGesture = startGesture(t.clientX, t.clientY);
+    },
+    { passive: true },
+  );
+  d.addEventListener(
+    'touchmove',
+    (e: TouchEvent) => {
+      if (!touchGesture || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      touchGesture.move(t.clientX, t.clientY, () => e.preventDefault());
+    },
+    { passive: false },
+  );
+  const endTouch = (cancelled: boolean) => {
+    if (!touchGesture) return;
+    const g = touchGesture;
+    touchGesture = null;
+    g.end(cancelled);
+  };
+  d.addEventListener('touchend', () => endTouch(false), { passive: true });
+  d.addEventListener('touchcancel', () => endTouch(true), { passive: true });
+
+  // Ratón en ventana estrecha (mismo diseño móvil): permite arrastrar desde la portada hacia abajo.
+  d.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !isMobileLayout()) return;
+    if (!canStartFrom(e.target)) return;
+    e.preventDefault();
+    const g = startGesture(e.clientX, e.clientY);
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId === e.pointerId) g.move(ev.clientX, ev.clientY, () => ev.preventDefault());
+    };
+    const cleanup = (cancelled: boolean) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      g.end(cancelled);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId === e.pointerId) cleanup(false);
+    };
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId === e.pointerId) cleanup(true);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  });
 }
 
 export function openNow(): void {
   const d = nowDialog();
   if (!player.current || d.open) return;
+  cancelNowAnim(d);
   d.showModal();
+  d.scrollTop = 0;
   // El scrubber recalcula su tamaño al hacerse visible.
   renderTrack();
   renderTime();

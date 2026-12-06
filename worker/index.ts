@@ -10,8 +10,11 @@ import {
   deleteRelease,
   deleteReleaseCover,
   deleteSongCover,
+  addMember,
   getRelease,
+  listMembers,
   listReleases,
+  removeMember,
   patchRelease,
   putReleaseCover,
   putReleaseItems,
@@ -39,6 +42,9 @@ const router = new Router()
   .on('PUT', '/releases/:id/items', putReleaseItems)
   .on('PUT', '/releases/:id/cover', putReleaseCover)
   .on('DELETE', '/releases/:id/cover', deleteReleaseCover)
+  .on('GET', '/releases/:id/members', listMembers)
+  .on('POST', '/releases/:id/members', addMember)
+  .on('DELETE', '/releases/:id/members/:userId', removeMember)
   .on('GET', '/covers/:user/:file', getCover)
   .on('PATCH', '/versions/:id', patchVersion)
   .on('DELETE', '/versions/:id', deleteVersion)

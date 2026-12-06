@@ -1,5 +1,6 @@
 import type { Env } from './env';
 import { HttpError, requireUser, type Ctx } from './http';
+import { canReadSong } from './access';
 import type { VersionRow } from './library';
 
 /**
@@ -63,9 +64,12 @@ export function parseRange(header: string, size: number): { start: number; end: 
 
 export async function streamVersion(ctx: Ctx): Promise<Response> {
   const user = requireUser(ctx);
-  const v = await ctx.env.DB.prepare('SELECT r2_key, size_bytes, mime FROM versions WHERE id = ? AND user_id = ?')
-    .bind(ctx.params.id, user.id)
+  const v = await ctx.env.DB.prepare('SELECT song_id, user_id, r2_key, size_bytes, mime FROM versions WHERE id = ?')
+    .bind(ctx.params.id)
     .first<VersionRow>();
-  if (!v) throw new HttpError(404, 'No encuentro esa versión. Puede que se haya borrado.');
+  // Dueño, o miembro de un lanzamiento que contiene la canción.
+  if (!v || (v.user_id !== user.id && !(await canReadSong(ctx.env, user.id, v.song_id)))) {
+    throw new HttpError(404, 'No encuentro esa versión. Puede que se haya borrado o que ya no la compartan contigo.');
+  }
   return streamObject(ctx.env, ctx.request, v);
 }

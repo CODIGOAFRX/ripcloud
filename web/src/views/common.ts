@@ -1,5 +1,6 @@
 import { errorMessage } from '../api';
-import { h, icon } from '../dom';
+import { h, icon, iconButton } from '../dom';
+import { openMenu, type MenuItem } from '../ui';
 
 export type Dispose = () => void;
 
@@ -36,4 +37,21 @@ export async function busy<T>(btn: HTMLButtonElement, fn: () => Promise<T>): Pro
     btn.disabled = false;
     btn.removeAttribute('aria-busy');
   }
+}
+
+/** Barra superior de las vistas de detalle: volver a la izquierda, menú ⋯ a la derecha. */
+export function topbar(href: string, label: string, items: (() => MenuItem[]) | null, menuLabel: string): HTMLElement {
+  return h(
+    'div',
+    { class: 'view-topbar' },
+    backLink(href, label),
+    items
+      ? iconButton('more', 'Más opciones', {
+          class: 'icon-btn more-btn',
+          'aria-haspopup': 'menu',
+          'aria-expanded': 'false',
+          onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, items(), menuLabel),
+        })
+      : null,
+  );
 }

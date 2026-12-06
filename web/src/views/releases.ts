@@ -1,16 +1,16 @@
-import { api, coverUrl, errorMessage, putCover, shareUrl, type Release, type ReleaseKind, type Song } from '../api';
+import { api, coverUrl, errorMessage, putCover, type Member, type Release, type ReleaseKind, type Song } from '../api';
 import { bigCover, coverSlot, pickImage, prepareCover } from '../art';
-import { shareThing, songMenu } from '../actions';
-import { h, icon } from '../dom';
+import { publicLinkItems, songMenu } from '../actions';
+import { h, icon, iconButton } from '../dom';
 import { plural, time } from '../format';
 import { go } from '../nav';
 import { playList, refreshSong } from '../player';
 import { skeletonRows, songList } from '../songlist';
-import { emit, isDemo, loadReleases, loadShares, loadSongs, on, refreshUser, songDuration, store } from '../store';
-import { confirmDialog, promptDialog, shareBox, toast } from '../ui';
+import { emit, isDemo, loadPlaylists, loadReleases, loadShares, loadSongs, on, refreshUser, songDuration, store } from '../store';
+import { confirmDialog, customDialog, promptDialog, toast, type MenuItem } from '../ui';
 import { ACCEPT, enqueue } from '../uploader';
 import { pickSongs } from './playlists';
-import { backLink, busy, errorState, viewHead, type Dispose } from './common';
+import { backLink, busy, errorState, topbar, viewHead, type Dispose } from './common';
 
 const KIND_LABEL: Record<ReleaseKind, string> = { album: 'Álbum', singles: 'Singles' };
 
@@ -20,7 +20,8 @@ function songsOf(r: Release): Song[] {
 
 /**
  * Portada de la tarjeta: la del lanzamiento. Sin ella, un mosaico con las portadas de los
- * primeros singles: 1 → a tamaño completo, 2 → dos mitades, 3 → una grande y dos apiladas, 4 → 2×2.
+ * primeros singles: 1 → a tamaño completo; 2–4 → rejilla 2×2 de cuadrados enteros (sin recortes),
+ * repitiendo en diagonal las que falten (2: A B / B A; 3: A B / C A).
  */
 function releaseCover(r: Release): HTMLElement {
   if (r.cover) return bigCover(r.cover);
@@ -29,10 +30,11 @@ function releaseCover(r: Release): HTMLElement {
     .filter((c): c is string => !!c)
     .slice(0, 4);
   if (covers.length === 0) return h('div', { class: 'cover cover--empty', 'aria-hidden': 'true' }, icon('library'));
+  const tiles = covers.length === 1 ? covers : covers.length === 2 ? [covers[0], covers[1], covers[1], covers[0]] : covers.length === 3 ? [...covers, covers[0]] : covers;
   return h(
     'div',
-    { class: `cover-mosaic cover-mosaic--${covers.length}`, 'aria-hidden': 'true' },
-    ...covers.map((c) => h('img', { src: coverUrl(c), alt: '', loading: 'lazy' })),
+    { class: `cover-mosaic${covers.length === 1 ? ' cover-mosaic--1' : ''}`, 'aria-hidden': 'true' },
+    ...tiles.map((c) => h('img', { src: coverUrl(c), alt: '', loading: 'lazy' })),
   );
 }
 
@@ -102,6 +104,7 @@ export function renderReleases(root: HTMLElement): Dispose {
               'div',
               {},
               h('a', { href: `#/lanzamientos/${r.id}` }, h('span', { class: 'release-card-title' }, r.title)),
+              r.shared ? h('p', { class: 'release-card-sub' }, `de ${r.owner}`) : null,
               h('p', { class: 'release-card-sub' }, `${KIND_LABEL[r.kind]} · ${plural(r.songIds.length, 'canción', 'canciones')}`),
             ),
           ),
@@ -188,7 +191,7 @@ function createForm(onClose: () => void): HTMLElement {
       h('p', { class: 'field-hint' }, 'Arrástrala aquí o elígela. Se recorta a cuadrado y se reduce a 1200 px.'),
     ),
   );
-  const songs = store.songs ?? [];
+  const songs = (store.songs ?? []).filter((x) => !x.shared);
   const submit = h('button', { class: 'btn btn--primary', type: 'submit' }, 'Crear lanzamiento');
   return h(
     'form',
@@ -262,23 +265,33 @@ function createForm(onClose: () => void): HTMLElement {
 
 export function renderRelease(root: HTMLElement, id: string): Dispose {
   let disposeList: Dispose = () => {};
+  let saveSeq = 0;
   const draw = () => {
     disposeList();
     const r = store.releases?.find((x) => x.id === id);
     if (!r) {
-      root.replaceChildren(h('div', { class: 'view' }, backLink('#/lanzamientos', 'Lanzamientos'), h('div', { class: 'empty' }, h('h1', { class: 'empty-title' }, 'Este lanzamiento ya no existe'))));
+      root.replaceChildren(h('div', { class: 'view' }, backLink('#/lanzamientos', 'Lanzamientos'), h('div', { class: 'empty' }, h('h1', { class: 'empty-title' }, 'Este lanzamiento ya no existe'), h('p', { class: 'empty-text' }, 'Puede que se haya borrado o que ya no lo compartan contigo.'))));
       return;
     }
     const songs = songsOf(r);
-    const demo = isDemo();
+    // Solo el dueño (y nunca la demo) cambia algo; un miembro escucha y poco más.
+    const canEdit = !r.shared && !isDemo();
     const total = songs.reduce((n, s) => n + (songDuration(s) ?? 0), 0);
-    const share = store.shares?.find((s) => s.kind === 'release' && s.targetId === r.id);
-    const save = async (ids: string[]) => {
+    const source = `${KIND_LABEL[r.kind]} · ${r.title}`;
+    const save = async (ids: string[], reorderOnly = false) => {
+      const seq = ++saveSeq;
+      const prev = r.songIds;
+      r.songIds = ids;
       try {
         await api('PUT', `/releases/${r.id}/items`, { songIds: ids });
-        await Promise.all([loadReleases(true), loadSongs(true)]);
-        store.songs?.forEach(refreshSong);
+        if (seq !== saveSeq) return;
+        await (reorderOnly ? loadReleases(true) : Promise.all([loadReleases(true), loadSongs(true)]));
+        if (!reorderOnly) store.songs?.forEach(refreshSong);
       } catch (err) {
+        if (seq === saveSeq) {
+          r.songIds = prev;
+          draw();
+        }
         toast(errorMessage(err), 'error');
       }
     };
@@ -287,7 +300,7 @@ export function renderRelease(root: HTMLElement, id: string): Dispose {
       const j = i + d;
       if (j < 0 || j >= ids.length) return;
       [ids[i], ids[j]] = [ids[j], ids[i]];
-      void save(ids);
+      void save(ids, true);
     };
     const fileInput = h('input', {
       type: 'file',
@@ -300,175 +313,167 @@ export function renderRelease(root: HTMLElement, id: string): Dispose {
         toast('Subiendo. Las canciones aparecerán aquí al terminar; el progreso está en Subir.');
       },
     });
+    const addSongs = () => pickSongs(`Canciones de «${r.title}»`, r.songIds, 'Guardar', save, (s) => !s.shared);
 
     const list = songList(songs, {
-      source: `${KIND_LABEL[r.kind]} · ${r.title}`,
+      source,
       className: `songs--release${r.kind === 'album' ? ' songs--album' : ''}`,
+      onReorder: canEdit ? (ids) => void save(ids, true) : undefined,
       art: (s) =>
         r.kind === 'album'
           ? h('span', {})
-          : isDemo()
+          : !canEdit
             ? songArtSmall(s)
             : h(
-              'button',
-              {
-                type: 'button',
-                class: 'single-cover',
-                'aria-label': s.cover ? `Cambiar la portada de ${s.title}` : `Poner portada a ${s.title}`,
-                title: s.cover ? 'Cambiar portada' : 'Poner portada',
-                onclick: () => void chooseAndUpload(`/songs/${s.id}/cover`),
-              },
-              s.cover ? h('img', { src: coverUrl(s.cover), alt: '' }) : icon('plus'),
-            ),
-      menu: (s, i) =>
-        songMenu(s, [
-          ...(i > 0 ? [{ label: 'Subir en la lista', icon: 'arrowUp' as const, action: () => move(i, -1) }] : []),
-          ...(i < songs.length - 1 ? [{ label: 'Bajar en la lista', icon: 'arrowDown' as const, action: () => move(i, 1) }] : []),
-          ...(r.kind === 'singles' && s.cover
-            ? [
+                'button',
                 {
-                  label: 'Quitar portada',
-                  icon: 'close' as const,
-                  action: async () => {
-                    try {
-                      await api('DELETE', `/songs/${s.id}/cover`);
-                      await Promise.all([loadSongs(true), loadReleases(true), refreshUser()]);
-                      store.songs?.forEach(refreshSong);
-                    } catch (err) {
-                      toast(errorMessage(err), 'error');
-                    }
-                  },
+                  type: 'button',
+                  class: 'single-cover',
+                  'aria-label': s.cover ? `Cambiar la portada de ${s.title}` : `Poner portada a ${s.title}`,
+                  title: s.cover ? 'Cambiar portada' : 'Poner portada',
+                  onclick: () => void chooseAndUpload(`/songs/${s.id}/cover`),
                 },
-              ]
-            : []),
-          { label: 'Quitar del lanzamiento', icon: 'close', action: () => void save(r.songIds.filter((x) => x !== s.id)) },
-        ]),
+                s.cover ? h('img', { src: coverUrl(s.cover), alt: '' }) : icon('plus'),
+              ),
+      menu: (s, i) =>
+        canEdit
+          ? songMenu(s, [
+              ...(i > 0 ? [{ label: 'Subir en la lista', icon: 'arrowUp' as const, action: () => move(i, -1) }] : []),
+              ...(i < songs.length - 1 ? [{ label: 'Bajar en la lista', icon: 'arrowDown' as const, action: () => move(i, 1) }] : []),
+              ...(r.kind === 'singles' && s.cover
+                ? [
+                    {
+                      label: 'Quitar portada',
+                      icon: 'close' as const,
+                      action: async () => {
+                        try {
+                          await api('DELETE', `/songs/${s.id}/cover`);
+                          await Promise.all([loadSongs(true), loadReleases(true), refreshUser()]);
+                          store.songs?.forEach(refreshSong);
+                        } catch (err) {
+                          toast(errorMessage(err), 'error');
+                        }
+                      },
+                    },
+                  ]
+                : []),
+              { label: 'Quitar del lanzamiento', icon: 'close', action: () => void save(r.songIds.filter((x) => x !== s.id)) },
+            ])
+          : songMenu(s),
     });
     disposeList = list.dispose;
 
     const coverEl = r.cover ? bigCover(r.cover, undefined, `Portada de ${r.title}`) : releaseCover(r);
-    const heroCover = isDemo()
-      ? coverEl
-      : h(
-          'button',
-          {
-            type: 'button',
-            class: 'cover-btn',
-            'aria-label': r.cover ? 'Cambiar la portada del lanzamiento' : 'Poner portada al lanzamiento',
-            onclick: () => void chooseAndUpload(`/releases/${r.id}/cover`),
-          },
-          coverEl,
-          h('span', { class: 'cover-btn-label', 'aria-hidden': 'true' }, icon('edit'), r.cover ? 'Cambiar portada' : 'Poner portada'),
-        );
     const dateText = r.releaseDate ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${r.releaseDate}T12:00:00`)) : null;
+    const menuItems = (): MenuItem[] => {
+      if (r.shared) {
+        return [
+          {
+            label: 'Quitar de mis lanzamientos',
+            icon: 'close',
+            action: async () => {
+              const ok = await confirmDialog({ title: `¿Quitar «${r.title}» de tus lanzamientos?`, body: `Dejarás de verlo y de poder escucharlo. ${r.owner} puede volver a compartirlo contigo.`, confirm: 'Quitar', danger: true });
+              if (!ok) return;
+              try {
+                await api('DELETE', `/releases/${r.id}/members/${store.user!.id}`);
+                await Promise.all([loadReleases(true), loadSongs(true), loadPlaylists(true)]);
+                go('#/lanzamientos');
+                toast(`«${r.title}» ya no está en tus lanzamientos.`);
+              } catch (err) {
+                toast(errorMessage(err), 'error');
+              }
+            },
+          },
+        ];
+      }
+      if (isDemo()) return publicLinkItems('release', r.id);
+      return [
+        { label: 'Compartir con un usuario…', icon: 'share', action: () => shareWithUser(r) },
+        ...publicLinkItems('release', r.id),
+        {
+          label: 'Renombrar',
+          icon: 'edit',
+          action: async () => {
+            const t = await promptDialog({ title: 'Renombrar lanzamiento', label: 'Título', value: r.title, confirm: 'Guardar', maxLength: 120 });
+            if (!t) return;
+            try {
+              await api('PATCH', `/releases/${r.id}`, { title: t });
+              await loadReleases(true);
+            } catch (err) {
+              toast(errorMessage(err), 'error');
+            }
+          },
+        },
+        {
+          label: r.kind === 'album' ? 'Convertir en singles' : 'Convertir en álbum',
+          icon: 'versions',
+          action: async () => {
+            try {
+              await api('PATCH', `/releases/${r.id}`, { kind: r.kind === 'album' ? 'singles' : 'album' });
+              await Promise.all([loadReleases(true), loadSongs(true)]);
+              store.songs?.forEach(refreshSong);
+              emit('songs');
+            } catch (err) {
+              toast(errorMessage(err), 'error');
+            }
+          },
+        },
+        { label: r.cover ? 'Cambiar portada' : 'Poner portada', icon: 'image', action: () => void chooseAndUpload(`/releases/${r.id}/cover`) },
+        {
+          label: 'Borrar lanzamiento',
+          icon: 'trash',
+          danger: true,
+          action: async () => {
+            if (!(await confirmDialog({ title: `¿Borrar «${r.title}»?`, body: 'Se borra el lanzamiento y su portada, y deja de estar compartido. Las canciones siguen en tu biblioteca. No se puede deshacer.', confirm: 'Borrar lanzamiento', danger: true }))) return;
+            try {
+              await api('DELETE', `/releases/${r.id}`);
+              await Promise.all([loadReleases(true), loadSongs(true), refreshUser()]);
+              go('#/lanzamientos');
+            } catch (err) {
+              toast(errorMessage(err), 'error');
+            }
+          },
+        },
+      ];
+    };
+    const items = menuItems();
+    const missingCovers = canEdit && r.kind === 'singles' && songs.some((s) => !s.cover);
 
     root.replaceChildren(
       h(
         'div',
         { class: 'view' },
-        backLink('#/lanzamientos', 'Lanzamientos'),
+        topbar('#/lanzamientos', 'Lanzamientos', items.length ? menuItems : null, `Opciones de ${r.title}`),
         h(
           'header',
           { class: 'release-hero' },
-          heroCover,
+          coverEl,
           h(
             'div',
             {},
             h('p', { class: 'release-kind' }, KIND_LABEL[r.kind]),
             h('h1', { class: 'view-title', id: 'view-title' }, r.title),
+            r.shared ? h('p', { class: 'release-owner' }, `Compartido por ${r.owner}`) : null,
             h('p', { class: 'release-meta' }, [plural(songs.length, 'canción', 'canciones'), total ? time(total) : null, dateText].filter(Boolean).join(' · ')),
             h(
               'div',
-              { class: 'view-actions' },
-              songs.length ? h('button', { type: 'button', class: 'play-btn play-btn--accent', 'aria-label': `Reproducir ${r.title}`, onclick: () => playList(songs, 0, { source: `${KIND_LABEL[r.kind]} · ${r.title}` }) }, icon('play')) : null,
-              demo
-                ? null
-                : h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn btn--ghost',
-                  onclick: () =>
-                    pickSongs(`Canciones de «${r.title}»`, r.songIds, 'Guardar', async (ids) => {
-                      await save(ids);
-                    }),
-                },
-                icon('plus'),
-                'Añadir canciones',
-              ),
-              demo ? null : h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => fileInput.click() }, icon('upload'), 'Subir aquí'),
-              demo || share ? null : h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => void shareThing('release', r.id) }, icon('link'), 'Compartir'),
+              { class: 'action-row' },
+              songs.length ? h('button', { type: 'button', class: 'play-btn play-btn--accent', 'aria-label': `Reproducir ${r.title}`, onclick: () => playList(songs, 0, { source }) }, icon('play')) : null,
+              canEdit ? iconButton('plus', 'Añadir canciones', { class: 'icon-btn icon-btn--soft', onclick: addSongs }) : null,
+              canEdit ? h('button', { type: 'button', class: 'btn btn--ghost btn--compact', onclick: () => fileInput.click() }, icon('upload'), 'Subir') : null,
               fileInput,
             ),
           ),
         ),
-        share ? h('div', { style: 'margin-bottom:24px' }, h('p', { class: 'field-label', style: 'margin-bottom:6px' }, 'Enlace público'), shareBox(shareUrl(share.token))) : null,
-        r.kind === 'singles' && songs.length && !isDemo() ? h('p', { class: 'view-sub', style: 'margin:-8px 0 16px' }, 'Toca la miniatura de cada single para elegir su portada.') : null,
+        missingCovers ? h('p', { class: 'hint' }, 'Toca la miniatura de cada single para elegir su portada.') : null,
         songs.length
           ? list.el
-          : h('div', { class: 'empty' }, h('h2', { class: 'empty-title' }, 'Sin canciones todavía'), demo ? null : h('p', { class: 'empty-text' }, 'Añade canciones de tu biblioteca o sube nuevas directamente aquí.')),
-        demo
-          ? null
           : h(
-          'section',
-          { class: 'section view-actions' },
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn--ghost',
-              onclick: async () => {
-                const t = await promptDialog({ title: 'Renombrar lanzamiento', label: 'Título', value: r.title, confirm: 'Guardar', maxLength: 120 });
-                if (!t) return;
-                try {
-                  await api('PATCH', `/releases/${r.id}`, { title: t });
-                  await loadReleases(true);
-                } catch (err) {
-                  toast(errorMessage(err), 'error');
-                }
-              },
-            },
-            icon('edit'),
-            'Renombrar',
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn--ghost',
-              onclick: async () => {
-                try {
-                  await api('PATCH', `/releases/${r.id}`, { kind: r.kind === 'album' ? 'singles' : 'album' });
-                  await Promise.all([loadReleases(true), loadSongs(true)]);
-                  store.songs?.forEach(refreshSong);
-                  emit('songs');
-                } catch (err) {
-                  toast(errorMessage(err), 'error');
-                }
-              },
-            },
-            r.kind === 'album' ? 'Convertir en singles' : 'Convertir en álbum',
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn--danger',
-              onclick: async () => {
-                if (!(await confirmDialog({ title: `¿Borrar «${r.title}»?`, body: 'Se borra el lanzamiento y su portada; las canciones siguen en tu biblioteca.', confirm: 'Borrar lanzamiento', danger: true }))) return;
-                try {
-                  await api('DELETE', `/releases/${r.id}`);
-                  await Promise.all([loadReleases(true), loadSongs(true), refreshUser()]);
-                  go('#/lanzamientos');
-                } catch (err) {
-                  toast(errorMessage(err), 'error');
-                }
-              },
-            },
-            icon('trash'),
-            'Borrar lanzamiento',
-          ),
-        ),
+              'div',
+              { class: 'empty' },
+              h('h2', { class: 'empty-title' }, 'Sin canciones todavía'),
+              canEdit ? h('p', { class: 'empty-text' }, 'Añade canciones de tu biblioteca con + o sube nuevas directamente aquí.') : null,
+            ),
       ),
     );
   };
@@ -483,4 +488,111 @@ export function renderRelease(root: HTMLElement, id: string): Dispose {
     offs.forEach((f) => f());
     disposeList();
   };
+}
+
+/** Diálogo del dueño: compartir con un usuario registrado y ver/quitar con quién está compartido. */
+function shareWithUser(r: Release): void {
+  const input = h('input', {
+    class: 'field-input',
+    id: 'member-name',
+    name: 'username',
+    autocomplete: 'off',
+    autocapitalize: 'none',
+    spellcheck: 'false',
+    placeholder: 'Nombre de usuario',
+    'aria-describedby': 'member-error',
+    autofocus: true,
+  });
+  const error = h('p', { class: 'form-error', role: 'alert', id: 'member-error' });
+  const submit = h('button', { class: 'btn btn--primary', type: 'submit' }, 'Compartir');
+  const listBox = h('div', { class: 'members', 'aria-live': 'polite' }, h('p', { class: 'dlg-text' }, 'Cargando…'));
+
+  const drawMembers = async () => {
+    try {
+      const { members } = await api<{ members: Member[] }>('GET', `/releases/${r.id}/members`);
+      if (!members.length) {
+        listBox.replaceChildren(h('p', { class: 'dlg-text' }, 'Todavía no lo has compartido con nadie.'));
+        return;
+      }
+      listBox.replaceChildren(
+        h('p', { class: 'field-label' }, 'Compartido con'),
+        h(
+          'ul',
+          { class: 'pick-list', role: 'list' },
+          ...members.map((m) =>
+            h(
+              'li',
+              { class: 'member-row' },
+              h('span', { class: 'member-name' }, m.username),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn--plain',
+                  'aria-label': `Dejar de compartir con ${m.username}`,
+                  onclick: async () => {
+                    try {
+                      await api('DELETE', `/releases/${r.id}/members/${m.userId}`);
+                      toast(`${m.username} ya no ve «${r.title}».`);
+                      await drawMembers();
+                    } catch (err) {
+                      error.textContent = errorMessage(err);
+                    }
+                  },
+                },
+                'Quitar',
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (err) {
+      listBox.replaceChildren(h('p', { class: 'form-error' }, errorMessage(err)));
+    }
+  };
+
+  const form = h(
+    'form',
+    {
+      class: 'member-form',
+      novalidate: true,
+      onsubmit: async (e: Event) => {
+        e.preventDefault();
+        error.textContent = '';
+        const name = input.value.trim();
+        if (!name) {
+          error.textContent = 'Escribe el nombre de usuario con quien quieres compartirlo.';
+          input.focus();
+          return;
+        }
+        await busy(submit, async () => {
+          try {
+            const { member } = await api<{ member: Member }>('POST', `/releases/${r.id}/members`, { username: name });
+            toast(`Compartido con ${member.username}: ya le aparece en sus lanzamientos.`);
+            input.value = '';
+            await drawMembers();
+          } catch (err) {
+            error.textContent = errorMessage(err);
+            input.focus();
+          }
+        });
+      },
+    },
+    h('label', { class: 'sr-only', for: 'member-name' }, 'Usuario'),
+    input,
+    submit,
+  );
+
+  customDialog(
+    'Compartir con un usuario',
+    h(
+      'div',
+      { class: 'field', style: 'gap:14px' },
+      h('p', { class: 'dlg-text' }, `Le aparecerá «${r.title}» en sus lanzamientos. Podrá escucharlo y añadir sus canciones a sus playlists, pero no cambiarlo. No ocupa su espacio.`),
+      form,
+      error,
+      listBox,
+    ),
+  );
+  void drawMembers();
 }

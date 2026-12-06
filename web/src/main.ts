@@ -7,7 +7,7 @@ import type { IconName } from './icons';
 import { go } from './nav';
 import { next, player, prev, seek, stop, togglePlay } from './player';
 import { mountPlayer } from './playerui';
-import { isDemo, on, refreshUser, resetStore, store } from './store';
+import { isDemo, loadShares, on, refreshUser, resetStore, store } from './store';
 import { quotaMeter, toast } from './ui';
 import { enqueue } from './uploader';
 import { demoUploadNotice } from './actions';
@@ -128,6 +128,7 @@ function route(): void {
       main,
       () => {
         renderShell();
+        void loadShares().catch(() => undefined);
         go(section && section !== 'acceso' && section !== 'registro' ? hash : '#/biblioteca');
       },
       section === 'registro' ? 'register' : 'login',
@@ -253,6 +254,9 @@ window.addEventListener('hashchange', route);
 
 void (async () => {
   await refreshUser();
-  if (store.user) renderShell();
+  if (store.user) {
+    renderShell();
+    void loadShares().catch(() => undefined);
+  }
   route();
 })();
