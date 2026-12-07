@@ -3,7 +3,6 @@ import { icons, type IconName } from './icons';
 type Child = Node | string | number | null | undefined | false;
 type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
 
-/** Crea un elemento: atributos, escuchadores (`onclick`) e hijos. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -29,7 +28,6 @@ export function append(el: Element, children: (Child | Child[])[]): void {
   }
 }
 
-/** Icono SVG como nodo. */
 export function icon(name: IconName, cls = 'ico'): SVGElement {
   const tpl = document.createElement('template');
   tpl.innerHTML = icons[name];
@@ -38,7 +36,6 @@ export function icon(name: IconName, cls = 'ico'): SVGElement {
   return svg;
 }
 
-/** Botón solo con icono: siempre lleva nombre accesible. */
 export function iconButton(name: IconName, label: string, attrs: Attrs = {}): HTMLButtonElement {
   return h('button', { type: 'button', class: 'icon-btn', 'aria-label': label, title: label, ...attrs }, icon(name));
 }

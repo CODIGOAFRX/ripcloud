@@ -4,7 +4,6 @@ import { spokenTime, time } from './format';
 
 const FLAT = 0.1;
 
-/** Reduce (o estira) los picos guardados al número de barras que caben. */
 export function resample(peaks: number[] | null | undefined, n: number): Float32Array {
   const out = new Float32Array(Math.max(1, n));
   if (!peaks || peaks.length === 0) return out.fill(FLAT);
@@ -73,7 +72,6 @@ function sizeCanvas(canvas: HTMLCanvasElement, w: number, hgt: number): CanvasRe
   return ctx;
 }
 
-/** Miniatura de onda para las listas; se rellena en rosa si es la que suena. */
 export class MiniWave {
   readonly el: HTMLCanvasElement;
   private progress = 0;

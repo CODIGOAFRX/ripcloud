@@ -20,7 +20,6 @@ export const icons = {
   plus: stroke('<path d="M12 5v14M5 12h14"/>'),
   upload: stroke('<path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 14v3.5A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V14"/>'),
   library: stroke('<path d="M4 9v6M8 6v12M12 9v6M16 4v16M20 10v4"/>'),
-  playlist: stroke('<path d="M4 6h11M4 11h11M4 16h6"/><path d="M18 18.5V8l3-1"/><circle cx="16" cy="18.5" r="2"/>'),
   settings: stroke('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
   admin: stroke('<path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/>'),
   close: stroke('<path d="M6 6l12 12M18 6 6 18"/>'),

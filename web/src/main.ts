@@ -1,21 +1,20 @@
 import '@fontsource-variable/hanken-grotesk';
 import './styles.css';
 
-import { api, setUnauthorizedHandler } from './api';
+import { BASE, setUnauthorizedHandler } from './api';
+import { demoUploadNotice } from './actions';
 import { $, append, clear, h, icon } from './dom';
 import type { IconName } from './icons';
-import { go } from './nav';
-import { next, player, prev, seek, stop, togglePlay } from './player';
+import { attachSwipeBack, go, navigate } from './nav';
+import { next, player, prev, seek, stop, syncQueue, togglePlay } from './player';
 import { mountPlayer } from './playerui';
-import { isDemo, loadShares, on, refreshUser, resetStore, store } from './store';
+import { clearSession, hydrate, isDemo, onLibrary, store, syncLibrary } from './store';
 import { quotaMeter, toast } from './ui';
 import { enqueue } from './uploader';
-import { demoUploadNotice } from './actions';
 import { renderAdmin } from './views/admin';
 import { renderAuth } from './views/auth';
-import type { Dispose } from './views/common';
+import { errorState, type Dispose } from './views/common';
 import { renderLibrary } from './views/library';
-import { renderPlaylist, renderPlaylists } from './views/playlists';
 import { renderPublic } from './views/public';
 import { renderRelease, renderReleases } from './views/releases';
 import { renderSettings } from './views/settings';
@@ -37,7 +36,6 @@ interface NavItem {
 const NAV: NavItem[] = [
   { href: '#/biblioteca', label: 'Biblioteca', icon: 'library', match: /^#\/(biblioteca|cancion)/ },
   { href: '#/lanzamientos', label: 'Lanzamientos', icon: 'versions', match: /^#\/lanzamientos/ },
-  { href: '#/playlists', label: 'Playlists', icon: 'playlist', match: /^#\/playlists/ },
   { href: '#/ajustes', label: 'Ajustes', icon: 'settings', match: /^#\/(ajustes|admin)/ },
 ];
 const UPLOAD: NavItem = { href: '#/subir', label: 'Subir', icon: 'upload', match: /^#\/subir/ };
@@ -53,7 +51,7 @@ function renderShell(): void {
     h('li', {}, h('a', { class: 'btn btn--primary nav-upload', href: UPLOAD.href, 'data-match': UPLOAD.match.source }, icon('upload'), 'Subir')),
   ]);
   const tabs = $('[data-tabs]');
-  const tabItems = [NAV[0], NAV[1], UPLOAD, NAV[2], NAV[3]];
+  const tabItems = [NAV[0], NAV[1], UPLOAD, NAV[2]];
   tabs.style.setProperty('--tab-count', String(tabItems.length));
   tabs.replaceChildren(
     ...tabItems.map((n) =>
@@ -98,18 +96,11 @@ function markNav(hash: string): void {
   });
 }
 
-async function logout(): Promise<void> {
-  try {
-    await api('POST', '/auth/logout');
-  } catch {
-    /* aunque falle, se cierra en local */
-  }
-  stop();
-  resetStore();
-  go('#/acceso');
+function route(): void {
+  navigate(location.hash || '#/biblioteca', renderRoute);
 }
 
-function route(): void {
+function renderRoute(): void {
   dispose();
   dispose = () => {};
   const hash = location.hash || '#/biblioteca';
@@ -128,7 +119,6 @@ function route(): void {
       main,
       () => {
         renderShell();
-        void loadShares().catch(() => undefined);
         go(section && section !== 'acceso' && section !== 'registro' ? hash : '#/biblioteca');
       },
       section === 'registro' ? 'register' : 'login',
@@ -141,9 +131,8 @@ function route(): void {
     biblioteca: ['Biblioteca', () => renderLibrary(main)],
     cancion: ['Canción', () => renderSong(main, id)],
     lanzamientos: ['Lanzamientos', () => (id ? renderRelease(main, id) : renderReleases(main))],
-    playlists: ['Playlists', () => (id ? renderPlaylist(main, id) : renderPlaylists(main))],
     subir: ['Subir', () => renderUpload(main)],
-    ajustes: ['Ajustes', () => renderSettings(main, logout)],
+    ajustes: ['Ajustes', () => renderSettings(main)],
     admin: ['Administración', () => renderAdmin(main)],
   };
   if (section === 'registro') {
@@ -170,7 +159,6 @@ function route(): void {
 
 function afterRoute(title: string): void {
   if (app.dataset.state !== 'public') document.title = `${title} · RIPCLOUD`;
-  window.scrollTo(0, 0);
   // Al navegar, el foco va al contenido para que el lector de pantalla anuncie la vista.
   if (!firstRoute) main.focus({ preventScroll: true });
   firstRoute = false;
@@ -243,20 +231,43 @@ window.addEventListener('drop', (e) => {
 setUnauthorizedHandler(() => {
   if (!store.user) return;
   stop();
-  resetStore();
+  clearSession();
   toast('Tu sesión ha caducado. Vuelve a entrar.', 'error');
   go('#/acceso');
 });
 
-on('user', renderSideFoot);
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  void navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => undefined);
+}
+
+onLibrary(() => {
+  syncQueue(store.songs);
+  if (store.user) renderSideFoot();
+});
 mountPlayer();
 window.addEventListener('hashchange', route);
+attachSwipeBack(main, (hash) => (hash.startsWith('#/cancion') ? '#/biblioteca' : '#/lanzamientos'));
 
+/**
+ * Arranque: con una sesión guardada en este dispositivo se pinta ya y se revalida detrás;
+ * sin ella se espera a la primera lectura.
+ */
 void (async () => {
-  await refreshUser();
-  if (store.user) {
+  const cached = hydrate();
+  if (cached) {
     renderShell();
-    void loadShares().catch(() => undefined);
+    route();
   }
-  route();
+  try {
+    const hadUser = !!store.user;
+    await syncLibrary();
+    if (!cached || hadUser !== !!store.user) {
+      if (store.user) renderShell();
+      route();
+    }
+  } catch (err) {
+    if (cached) return;
+    app.dataset.state = 'auth';
+    main.replaceChildren(errorState(err, () => location.reload()));
+  }
 })();

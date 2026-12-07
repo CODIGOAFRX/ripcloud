@@ -1,18 +1,9 @@
-import { MAX_FILE_BYTES, PART_SIZE, type Env, type UserRow } from './env';
-import { HttpError, json, newId, now, readJson, requireUser, str, type Ctx } from './http';
-import { ownSong, songsWithVersions, type SongRow } from './library';
-
-const EXTENSIONS: Record<string, string> = {
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
-  aac: 'audio/aac',
-  wav: 'audio/wav',
-  flac: 'audio/flac',
-  ogg: 'audio/ogg',
-  opus: 'audio/ogg',
-  aif: 'audio/aiff',
-  aiff: 'audio/aiff',
-};
+import { AUDIO_TYPES, extensionOf, MAX_FILE_BYTES } from '../shared/contract';
+import { PART_SIZE, type Env } from './env';
+import { HttpError, json, newId, readJson, requireUser, str, type Ctx } from './http';
+import { ownSong } from './library';
+import { appendToRelease, ownRelease } from './releases';
+import { assertRoom, usage } from './storage';
 
 interface UploadRow {
   id: string;
@@ -28,30 +19,6 @@ interface UploadRow {
 
 const tooBig = () =>
   new HttpError(413, 'El archivo pesa más de 100 MB, el máximo por canción. Exporta una versión más ligera (por ejemplo MP3 o M4A) y vuelve a subirla.');
-
-function noRoom(user: UserRow, size: number, pending: number) {
-  const free = Math.max(0, (user.quota_bytes ?? 0) - user.used_bytes - pending);
-  return new HttpError(
-    507,
-    `No te queda espacio: este archivo ocupa ${mb(size)} y te quedan ${mb(free)} de tu cuota. Borra alguna canción o versión para hacer sitio.`,
-  );
-}
-
-function mb(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB`;
-}
-
-function extension(filename: string): string {
-  const i = filename.lastIndexOf('.');
-  return i >= 0 ? filename.slice(i + 1).toLowerCase() : '';
-}
-
-async function pendingBytes(env: Env, userId: string, exceptId?: string): Promise<number> {
-  const row = await env.DB.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS n FROM uploads WHERE user_id = ? AND id != ?')
-    .bind(userId, exceptId ?? '')
-    .first<{ n: number }>();
-  return row?.n ?? 0;
-}
 
 async function ownUpload(ctx: Ctx): Promise<UploadRow> {
   const user = requireUser(ctx);
@@ -72,11 +39,11 @@ export async function startUpload(ctx: Ctx): Promise<Response> {
   }
   if (size > MAX_FILE_BYTES) throw tooBig();
 
-  const ext = extension(filename);
+  const ext = extensionOf(filename);
   let mime = typeof body.mime === 'string' ? body.mime.toLowerCase().slice(0, 100) : '';
   if (!/^audio\/[a-z0-9.+-]+$/.test(mime)) {
     // Algunos navegadores no informan del tipo (o dicen octet-stream): se deduce de la extensión.
-    const fromExt = EXTENSIONS[ext];
+    const fromExt = AUDIO_TYPES[ext];
     if (!fromExt) {
       throw new HttpError(415, 'Ese archivo no es de audio. Sube MP3, M4A, AAC, WAV, FLAC, OGG, Opus o AIFF.');
     }
@@ -88,10 +55,8 @@ export async function startUpload(ctx: Ctx): Promise<Response> {
     songId = (await ownSong(ctx, String(body.songId))).id;
   }
 
-  if (user.quota_bytes !== null) {
-    const pending = await pendingBytes(ctx.env, user.id);
-    if (user.used_bytes + pending + size > user.quota_bytes) throw noRoom(user, size, pending);
-  }
+  await assertRoom(ctx.env, user.id, size);
+  ctx.waitUntil(sweepStaleUploads(ctx.env).catch(() => undefined));
 
   const id = newId();
   const key = `u/${user.id}/${id}${ext ? `.${ext}` : ''}`;
@@ -99,7 +64,7 @@ export async function startUpload(ctx: Ctx): Promise<Response> {
   await ctx.env.DB.prepare(
     'INSERT INTO uploads (id, user_id, r2_upload_id, r2_key, size_bytes, filename, mime, song_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, user.id, mp.uploadId, key, size, filename, mime, songId, now())
+    .bind(id, user.id, mp.uploadId, key, size, filename, mime, songId, Date.now())
     .run();
   return json({ uploadId: id, partSize: PART_SIZE, partCount: Math.max(1, Math.ceil(size / PART_SIZE)) }, 201);
 }
@@ -157,6 +122,7 @@ export async function completeUpload(ctx: Ctx): Promise<Response> {
     label?: unknown;
     durationS?: unknown;
     peaks?: unknown;
+    releaseId?: unknown;
   }>(ctx.request);
   if (!Array.isArray(body.parts) || body.parts.length === 0) throw new HttpError(400, 'Faltan las partes de la subida.');
   const parts = body.parts.map((p: { partNumber?: unknown; etag?: unknown }) => ({
@@ -178,69 +144,56 @@ export async function completeUpload(ctx: Ctx): Promise<Response> {
     return err;
   };
 
-  // Segunda comprobación con el tamaño real del objeto en R2.
   const realSize = object.size;
   if (realSize > MAX_FILE_BYTES) throw await discard(tooBig());
-  const fresh = await ctx.env.DB.prepare('SELECT quota_bytes, used_bytes FROM users WHERE id = ?')
-    .bind(user.id)
-    .first<{ quota_bytes: number | null; used_bytes: number }>();
-  if (fresh && fresh.quota_bytes !== null && fresh.used_bytes + realSize > fresh.quota_bytes) {
-    throw await discard(noRoom({ ...user, ...fresh }, realSize, 0));
+  try {
+    await assertRoom(ctx.env, user.id, realSize, up.id);
+  } catch (err) {
+    throw await discard(err as HttpError);
   }
+  const releaseId = body.releaseId ? (await ownRelease(ctx, String(body.releaseId))).id : null;
 
   const durationS = Number(body.durationS);
   const peaks = cleanPeaks(body.peaks);
   const versionId = newId();
-  const t = now();
-  let song: SongRow;
+  const t = Date.now();
+  const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 60) : null;
+  const insertVersion = (songId: string, versionLabel: string) =>
+    ctx.env.DB.prepare(
+      'INSERT INTO versions (id, song_id, user_id, label, r2_key, size_bytes, mime, duration_s, peaks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(versionId, songId, user.id, versionLabel, up.r2_key, realSize, up.mime, Number.isFinite(durationS) ? durationS : null, peaks, t);
+  let songId: string;
   const stmts: D1PreparedStatement[] = [];
 
   if (up.song_id) {
-    const existing = await ctx.env.DB.prepare('SELECT * FROM songs WHERE id = ? AND user_id = ?')
+    const existing = await ctx.env.DB.prepare('SELECT COUNT(*) AS n FROM versions v JOIN songs s ON s.id = v.song_id WHERE s.id = ? AND s.user_id = ?')
       .bind(up.song_id, user.id)
-      .first<SongRow>();
-    if (!existing) throw await discard(new HttpError(404, 'La canción a la que ibas a añadir la versión ya no existe.'));
-    const countRow = await ctx.env.DB.prepare('SELECT COUNT(*) AS n FROM versions WHERE song_id = ?').bind(existing.id).first<{ n: number }>();
-    const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 60) : `Versión ${(countRow?.n ?? 0) + 1}`;
-    song = { ...existing, active_version_id: versionId };
+      .first<{ n: number }>();
+    if (!existing?.n) throw await discard(new HttpError(404, 'La canción a la que ibas a añadir la versión ya no existe.'));
+    songId = up.song_id;
     stmts.push(
-      ctx.env.DB.prepare(
-        'INSERT INTO versions (id, song_id, user_id, label, r2_key, size_bytes, mime, duration_s, peaks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).bind(versionId, existing.id, user.id, label, up.r2_key, realSize, up.mime, Number.isFinite(durationS) ? durationS : null, peaks, t),
-      ctx.env.DB.prepare('UPDATE songs SET active_version_id = ? WHERE id = ?').bind(versionId, existing.id),
+      insertVersion(songId, label ?? `Versión ${existing.n + 1}`),
+      ctx.env.DB.prepare('UPDATE songs SET active_version_id = ? WHERE id = ?').bind(versionId, songId),
     );
   } else {
+    songId = newId();
     const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : titleFromFilename(up.filename);
     const artist = typeof body.artist === 'string' ? body.artist.trim().slice(0, 200) : '';
-    const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 60) : 'Original';
-    song = { id: newId(), user_id: user.id, title, artist, active_version_id: versionId, cover_key: null, cover_bytes: 0, created_at: t };
     stmts.push(
-      ctx.env.DB.prepare('INSERT INTO songs (id, user_id, title, artist, active_version_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(
-        song.id,
-        user.id,
-        title,
-        artist,
-        versionId,
-        t,
-      ),
-      ctx.env.DB.prepare(
-        'INSERT INTO versions (id, song_id, user_id, label, r2_key, size_bytes, mime, duration_s, peaks, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).bind(versionId, song.id, user.id, label, up.r2_key, realSize, up.mime, Number.isFinite(durationS) ? durationS : null, peaks, t),
+      ctx.env.DB.prepare('INSERT INTO songs (id, user_id, title, artist, active_version_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(songId, user.id, title, artist, versionId, t),
+      insertVersion(songId, label ?? 'Original'),
     );
   }
-  stmts.push(
-    ctx.env.DB.prepare('UPDATE users SET used_bytes = used_bytes + ? WHERE id = ?').bind(realSize, user.id),
-    ctx.env.DB.prepare('DELETE FROM uploads WHERE id = ?').bind(up.id),
-  );
+  stmts.push(usage(ctx.env, user.id, realSize), ctx.env.DB.prepare('DELETE FROM uploads WHERE id = ?').bind(up.id));
   await ctx.env.DB.batch(stmts);
-  const [dto] = await songsWithVersions(ctx.env, [song]);
-  return json({ song: dto, versionId }, 201);
+  if (releaseId && !up.song_id) await appendToRelease(ctx, releaseId, [songId]);
+  return json({ songId, versionId }, 201);
 }
 
 /** Subidas abandonadas hace más de un día: se abortan para no dejar partes huérfanas en R2. */
 export async function sweepStaleUploads(env: Env): Promise<void> {
   const { results } = await env.DB.prepare('SELECT * FROM uploads WHERE created_at < ? LIMIT 20')
-    .bind(now() - 24 * 3600 * 1000)
+    .bind(Date.now() - 24 * 3600 * 1000)
     .all<UploadRow>();
   for (const up of results) {
     try {

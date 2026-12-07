@@ -1,5 +1,5 @@
 // Piezas de interfaz compartidas: avisos, diálogos, menú contextual y medidor de cuota.
-import { $, h, icon } from './dom';
+import { $, h, icon, iconButton } from './dom';
 import { bytes } from './format';
 import type { IconName } from './icons';
 import type { User } from './api';
@@ -56,7 +56,6 @@ export function confirmDialog(opts: { title: string; body: string; confirm: stri
   });
 }
 
-/** Pide un texto (renombrar, nueva playlist…). Devuelve null si se cancela. */
 export function promptDialog(opts: { title: string; label: string; value?: string; confirm: string; maxLength?: number }): Promise<string | null> {
   return new Promise((resolve) => {
     const input = h('input', {
@@ -95,7 +94,6 @@ export function promptDialog(opts: { title: string; label: string; value?: strin
   });
 }
 
-/** Diálogo libre: recibe el título y un cuerpo; se cierra con su botón o con Esc. */
 export function customDialog(title: string, body: HTMLElement): HTMLDialogElement {
   const wrap = h(
     'div',
@@ -196,6 +194,16 @@ export function openMenu(anchor: HTMLElement, items: MenuItem[], label: string):
   menu.addEventListener('toggle', onToggle);
 }
 
+/** Botón ⋯: las opciones se calculan al abrir, con el estado de ese momento. */
+export function menuButton(label: string, menuLabel: string, items: () => MenuItem[], cls = 'icon-btn'): HTMLButtonElement {
+  return iconButton('more', label, {
+    class: cls,
+    'aria-haspopup': 'menu',
+    'aria-expanded': 'false',
+    onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, items(), menuLabel),
+  });
+}
+
 // ───────── cuota ─────────
 
 export function quotaMeter(user: User, compact = false): HTMLElement {
@@ -230,7 +238,6 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Caja con el enlace público, botón de copiar y opción de retirarlo. */
 export function shareBox(url: string, onRevoke?: () => void): HTMLElement {
   const input = h('input', { class: 'field-input share-input', value: url, readonly: true, 'aria-label': 'Enlace público', onfocus: (e: Event) => (e.target as HTMLInputElement).select() });
   return h(

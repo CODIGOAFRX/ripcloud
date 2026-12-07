@@ -1,20 +1,18 @@
 import { api, type PublicShare } from '../api';
 import { bigCover } from '../art';
 import { h, icon } from '../dom';
-import { plural, time } from '../format';
+import { KIND_LABEL, plural, time } from '../format';
 import { playList } from '../player';
 import { skeletonRows, songList } from '../songlist';
 import { songDuration, store } from '../store';
 import { errorState, type Dispose } from './common';
-
-const KIND: Record<string, string> = { album: 'Álbum', singles: 'Singles' };
 
 export function renderPublic(root: HTMLElement, token: string): Dispose {
   let disposeList: Dispose = () => {};
   const bar = h(
     'div',
     { class: 'public-bar' },
-    h('a', { class: 'wordmark', href: store.user ? '#/biblioteca' : '#/acceso' }, 'RIPCLOUD'),
+    h('a', { class: 'wordmark', href: store.user ? '#/biblioteca' : '#/acceso', translate: 'no' }, 'RIPCLOUD'),
     h('a', { class: 'btn btn--ghost', href: store.user ? '#/biblioteca' : '#/acceso' }, store.user ? 'Mi biblioteca' : 'Entrar'),
   );
   const body = h('div', {}, skeletonRows(4));
@@ -24,8 +22,8 @@ export function renderPublic(root: HTMLElement, token: string): Dispose {
     try {
       const data = await api<PublicShare>('GET', `/public/${encodeURIComponent(token)}`);
       const total = data.songs.reduce((n, s) => n + (songDuration(s) ?? 0), 0);
-      const label = data.kind === 'release' ? KIND[data.releaseKind ?? 'album'] : data.kind === 'playlist' ? 'Playlist' : 'Canción';
-      const list = songList(data.songs, { source: `Compartido por ${data.owner}`, token, className: '' });
+      const label = data.releaseKind ? KIND_LABEL[data.releaseKind] : 'Canción';
+      const list = songList(data.songs, { source: `Compartido por ${data.owner}`, token });
       disposeList = list.dispose;
       document.title = `${data.name} · RIPCLOUD`;
       const info = h(

@@ -1,5 +1,7 @@
 // Motor de reproducción: cola, aleatorio, repetir, versiones y Media Session.
 import { BASE, coverUrl, publicStreamUrl, streamUrl, type Song, type Version } from './api';
+import { artistName } from './format';
+import { activeVersion } from './store';
 
 export interface QueueItem {
   song: Song;
@@ -78,7 +80,6 @@ export const player = {
   get muted() {
     return audio.muted;
   },
-  /** Lo que queda por sonar después de la actual, en orden de reproducción. */
   upcoming(): QueueItem[] {
     return state.order.slice(state.pos + 1).map((i) => state.items[i]);
   },
@@ -139,7 +140,6 @@ async function playSafe() {
   }
 }
 
-/** Reproduce una lista empezando por `index`. */
 export function playList(songs: Song[], index: number, opts: { source?: string; token?: string; shuffle?: boolean } = {}) {
   const playable = songs.filter((s) => s.versions.length > 0);
   if (playable.length === 0) return;
@@ -147,7 +147,7 @@ export function playList(songs: Song[], index: number, opts: { source?: string; 
   const start = Math.max(0, playable.indexOf(startSong));
   state.items = playable.map((song) => ({
     song,
-    versionId: song.activeVersionId ?? song.versions[song.versions.length - 1].id,
+    versionId: activeVersion(song).id,
     token: opts.token,
   }));
   state.source = opts.source ?? '';
@@ -245,7 +245,6 @@ export function toggleMute() {
   emit('state');
 }
 
-/** Cambia de versión manteniendo el segundo exacto (y si sonaba, sigue sonando). */
 export function switchVersion(versionId: string) {
   const item = player.current;
   if (!item || item.versionId === versionId) return;
@@ -256,51 +255,45 @@ export function switchVersion(versionId: string) {
   load(wasPlaying, t);
 }
 
-/** Actualiza la canción en la cola si se ha editado (título, versiones…). */
-export function refreshSong(song: Song) {
-  let touched = false;
-  for (const item of state.items) {
-    if (item.song.id !== song.id) continue;
-    item.song = song;
-    if (!song.versions.some((v) => v.id === item.versionId)) {
-      item.versionId = song.activeVersionId ?? song.versions[0]?.id ?? item.versionId;
-    }
-    touched = true;
-  }
-  if (touched) {
-    updateMediaSession();
-    emit('track');
-    emit('queue');
-  }
-}
-
-/** Quita una canción borrada de la cola; si era la actual, se detiene. */
-export function removeSong(songId: string) {
+/**
+ * Pone al día la cola con la biblioteca recién leída: títulos, portadas y versiones nuevas,
+ * y fuera lo que ya no existe. Si desaparece lo que suena, se para.
+ */
+export function syncQueue(songs: Song[]) {
+  if (state.items.length === 0) return;
+  const byId = new Map(songs.map((s) => [s.id, s]));
   const cur = player.current;
-  if (cur?.song.id === songId) {
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
-    state.items = [];
-    state.order = [];
-    state.pos = -1;
-    emit('track');
-    emit('state');
-    emit('queue');
+  if (cur && !byId.has(cur.song.id)) {
+    stop();
     return;
   }
-  const keep = state.items.filter((it) => it.song.id !== songId);
-  if (keep.length === state.items.length) return;
-  const curIdx = cur ? state.items.indexOf(cur) : -1;
-  state.items = keep;
-  const newCur = cur ? keep.indexOf(cur) : -1;
-  state.order = keep.map((_, i) => i);
-  state.pos = newCur >= 0 ? newCur : curIdx;
+  for (const item of state.items) {
+    const song = byId.get(item.song.id);
+    if (!song || item.token) continue;
+    item.song = song;
+    if (!song.versions.some((v) => v.id === item.versionId)) item.versionId = activeVersion(song)?.id ?? item.versionId;
+  }
+  const keep = state.items.filter((it) => it.token || byId.has(it.song.id));
+  if (keep.length !== state.items.length) {
+    state.items = keep;
+    state.order = keep.map((_, i) => i);
+    state.pos = cur ? keep.indexOf(cur) : -1;
+  }
+  updateMediaSession();
+  emit('track');
   emit('queue');
 }
 
 export function stop() {
-  removeSong(player.current?.song.id ?? '');
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  state.items = [];
+  state.order = [];
+  state.pos = -1;
+  emit('track');
+  emit('state');
+  emit('queue');
 }
 
 // ───────── eventos del elemento de audio ─────────
@@ -382,9 +375,8 @@ function updateMediaSession() {
   const icon = (size: number, file: string) => ({ src: `${BASE}/icons/${file}`, sizes: `${size}x${size}`, type: 'image/png' });
   navigator.mediaSession.metadata = new MediaMetadata({
     title: item.song.title,
-    artist: item.song.artist || 'Artista desconocido',
+    artist: artistName(item.song),
     album: v && item.song.versions.length > 1 ? `RIPCLOUD · ${v.label}` : 'RIPCLOUD',
-    // La portada (si la hay) llega a la pantalla de bloqueo; si no, el icono de la app.
     artwork: item.song.cover
       ? [{ src: new URL(coverUrl(item.song.cover, item.token), location.href).href, sizes: '1200x1200' }]
       : [icon(192, 'icon-192.png'), icon(512, 'icon-512.png')],

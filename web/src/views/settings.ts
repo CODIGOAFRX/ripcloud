@@ -1,21 +1,23 @@
-import { api, errorMessage, shareUrl } from '../api';
+import { api, shareUrl, type ShareKind } from '../api';
+import { act, logout } from '../actions';
 import { h, icon } from '../dom';
 import { date } from '../format';
-import { isDemo, loadShares, on, store } from '../store';
-import { quotaMeter, shareBox, toast } from '../ui';
+import { go } from '../nav';
+import { canEdit, onLibrary, store } from '../store';
+import { quotaMeter, shareBox } from '../ui';
 import { busy, viewHead, type Dispose } from './common';
 
-const KIND: Record<string, string> = { song: 'Canción', playlist: 'Playlist', release: 'Lanzamiento' };
+const KIND: Record<ShareKind, string> = { song: 'Canción', release: 'Lanzamiento' };
 
-export function renderSettings(root: HTMLElement, logout: () => Promise<void>): Dispose {
+export function renderSettings(root: HTMLElement): Dispose {
   const user = store.user!;
   const sharesBox = h('div', {});
   const quotaBox = h('div', { class: 'quota--wide' });
   const drawQuota = () => quotaBox.replaceChildren(store.user ? quotaMeter(store.user) : '');
   const drawShares = () => {
-    const list = store.shares ?? [];
+    const list = store.shares;
     if (!list.length) {
-      sharesBox.replaceChildren(h('p', { class: 'view-sub' }, 'No has compartido nada todavía. Usa «Compartir» en una canción, playlist o lanzamiento.'));
+      sharesBox.replaceChildren(h('p', { class: 'view-sub' }, 'No has compartido nada todavía. Usa «Copiar enlace público» en el menú ⋯ de una canción o un lanzamiento.'));
       return;
     }
     sharesBox.replaceChildren(
@@ -25,24 +27,20 @@ export function renderSettings(root: HTMLElement, logout: () => Promise<void>): 
         ...list.map((s) =>
           h(
             'li',
-            { class: 'card-row', style: 'grid-template-columns:1fr' },
-            h('div', { style: 'display:grid' }, h('span', { class: 'card-title' }, s.name || 'Sin nombre'), h('span', { class: 'card-sub' }, `${KIND[s.kind]} · desde el ${date(s.createdAt)}`)),
-            shareBox(shareUrl(s.token), isDemo() ? undefined : async () => {
-              try {
-                await api('DELETE', `/shares/${s.token}`);
-                await loadShares(true);
-                toast('Enlace retirado: ya no se puede abrir.');
-              } catch (err) {
-                toast(errorMessage(err), 'error');
-              }
-            }),
+            { class: 'card-row card-row--stack' },
+            h('div', { class: 'card-text' }, h('span', { class: 'card-title' }, s.name || 'Sin nombre'), h('span', { class: 'card-sub' }, `${KIND[s.kind]} · desde el ${date(s.createdAt)}`)),
+            shareBox(shareUrl(s.token), canEdit() ? () => void act(() => api('DELETE', `/shares/${s.token}`), 'Enlace retirado: ya no se puede abrir.') : undefined),
           ),
         ),
       ),
     );
   };
   const out = h('button', { type: 'button', class: 'btn btn--ghost' }, icon('logout'), 'Cerrar sesión');
-  out.onclick = () => busy(out, logout);
+  out.onclick = () =>
+    busy(out, async () => {
+      await logout();
+      go('#/acceso');
+    });
   const roleText = user.role === 'admin' ? 'Administrador' : user.role === 'demo' ? 'Demo (solo lectura)' : 'Usuario';
 
   root.replaceChildren(
@@ -50,7 +48,7 @@ export function renderSettings(root: HTMLElement, logout: () => Promise<void>): 
       'div',
       { class: 'view' },
       viewHead('Ajustes', `${user.username} · ${roleText}`, [out]),
-      h('section', { class: 'section', style: 'margin-top:0' }, h('h2', { class: 'section-title' }, 'Espacio'), quotaBox),
+      h('section', { class: 'section section--first' }, h('h2', { class: 'section-title' }, 'Espacio'), quotaBox),
       user.role === 'admin' ? h('section', { class: 'section' }, h('h2', { class: 'section-title' }, 'Administración'), h('a', { class: 'btn btn--ghost', href: '#/admin' }, icon('admin'), 'Gestionar cuentas')) : null,
       h('section', { class: 'section' }, h('h2', { class: 'section-title' }, 'Enlaces compartidos'), sharesBox),
       h(
@@ -81,11 +79,10 @@ export function renderSettings(root: HTMLElement, logout: () => Promise<void>): 
       ),
     ),
   );
-  drawQuota();
-  sharesBox.replaceChildren(h('p', { class: 'view-sub' }, 'Cargando enlaces…'));
-  loadShares(true)
-    .then(drawShares)
-    .catch((err) => sharesBox.replaceChildren(h('p', { class: 'form-error', role: 'alert' }, errorMessage(err))));
-  const offs = [on('shares', drawShares), on('user', drawQuota)];
-  return () => offs.forEach((f) => f());
+  const draw = () => {
+    drawQuota();
+    drawShares();
+  };
+  draw();
+  return onLibrary(draw);
 }

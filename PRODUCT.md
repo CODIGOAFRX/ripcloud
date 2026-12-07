@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Delegated: Cloudflare Worker en TypeScript (API) + D1 (usuarios, canciones, playlists) + R2 (audio), interfaz en TypeScript sin framework con Vite. Se eligió porque el resto de piezas de pedrogomez.dev ya despliegan como Workers en `pedrogomez.dev/proyecto/<nombre>`, y R2 permite streaming con Range sin coste de salida.
+Delegated: Cloudflare Worker en TypeScript (API) + D1 (usuarios, canciones, lanzamientos) + R2 (audio), interfaz en TypeScript sin framework con Vite. Se eligió porque el resto de piezas de pedrogomez.dev ya despliegan como Workers en `pedrogomez.dev/proyecto/<nombre>`, y R2 permite streaming con Range sin coste de salida.
 
 ## Users
 
@@ -35,7 +35,8 @@ No es una plataforma pública ni un catálogo: es tu propia música, en tu domin
 - Pedro es administrador: puede crear cuentas sin límite y quitar el límite a cuentas existentes.
 - Ningún archivo puede pesar más de 100 MB; el servidor lo rechaza aunque el cliente lo deje pasar.
 - Formatos de audio comunes (MP3, M4A/AAC, WAV, FLAC, OGG, AIFF si el navegador lo reproduce).
-- Biblioteca, playlists, versiones de una misma canción (apilar mezclas y cambiar entre ellas) y compartir una canción o playlist por enlace público que se escucha sin cuenta.
+- Biblioteca, versiones de una misma canción (apilar mezclas y cambiar entre ellas) y compartir una canción o un lanzamiento por enlace público que se escucha sin cuenta. Un lanzamiento también se comparte con otro usuario de la app.
+- Sin playlists: Pedro las quitó el 2026-12-07 para dejar la app en biblioteca y lanzamientos.
 - Lanzamientos: "Álbum" (una portada para todas sus canciones) o "Singles" (colección de singles, cada uno con su portada). Las portadas cuentan en la cuota.
 - Cuenta demo con canciones generadas para la demo (sin derechos de terceros), protegida para que nadie la borre.
 - Descartado por ahora: comentarios con marca de tiempo, estadísticas de escucha, apps nativas, descarga offline.

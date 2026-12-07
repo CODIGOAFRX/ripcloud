@@ -1,15 +1,14 @@
-import { api, errorMessage, type Song, type Version } from '../api';
-import { addToPlaylistFlow, deleteSongFlow, publicLinkItems, replaceSong } from '../actions';
+import { api, type Song, type Version } from '../api';
+import { act, songActions } from '../actions';
 import { h, icon, iconButton } from '../dom';
-import { bytes, date, plural, time } from '../format';
+import { artistLine, bytes, date, plural, time } from '../format';
 import { go } from '../nav';
 import { onPlayer, player, playList, switchVersion } from '../player';
-import { isDemo, loadSongs, on, songById, store } from '../store';
-import { confirmDialog, promptDialog, toast, type MenuItem } from '../ui';
+import { activeVersion, canEdit, onLibrary, songById } from '../store';
+import { confirmDialog, promptDialog, toast } from '../ui';
 import { ACCEPT, enqueue } from '../uploader';
 import { WaveScrubber } from '../waveform';
-import { backLink, busy, errorState, topbar, type Dispose } from './common';
-import { artistLine } from '../songlist';
+import { backLink, busy, topbar, type Dispose } from './common';
 
 export function renderSong(root: HTMLElement, id: string): Dispose {
   const offs: Dispose[] = [];
@@ -23,18 +22,13 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
     }
     root.replaceChildren(view(song));
   };
-  if (store.songs) draw();
-  else
-    loadSongs()
-      .then(draw)
-      .catch((err) => root.replaceChildren(errorState(err, draw)));
-  offs.push(on('songs', draw));
+  draw();
+  offs.push(onLibrary(draw));
   return () => offs.forEach((f) => f());
 
   function view(song: Song): HTMLElement {
-    // La demo y las canciones compartidas conmigo son de solo lectura.
-    const demo = isDemo() || !!song.shared;
-    const active = song.versions.find((v) => v.id === song.activeVersionId) ?? song.versions[0];
+    const editable = canEdit(song);
+    const active = activeVersion(song);
     const preview = new WaveScrubber({ label: 'Forma de onda de la versión activa', onSeek: () => {} });
     preview.el.removeAttribute('role');
     preview.el.removeAttribute('tabindex');
@@ -63,22 +57,7 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
       },
     });
 
-    const menuItems = (): MenuItem[] => {
-      if (song.shared) return [{ label: 'Añadir a una playlist', icon: 'playlist', action: () => void addToPlaylistFlow(song) }];
-      if (isDemo()) return publicLinkItems('song', song.id);
-      return [
-        { label: 'Añadir a una playlist', icon: 'playlist', action: () => void addToPlaylistFlow(song) },
-        ...publicLinkItems('song', song.id),
-        {
-          label: 'Borrar canción',
-          icon: 'trash',
-          danger: true,
-          action: async () => {
-            if (await deleteSongFlow(song)) go('#/biblioteca');
-          },
-        },
-      ];
-    };
+    const menuItems = () => songActions(song);
 
     return h(
       'div',
@@ -101,17 +80,19 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
         { class: 'section', 'aria-labelledby': 'ver-title' },
         h(
           'div',
-          { class: 'view-head', style: 'margin-bottom:12px' },
-          h('h2', { class: 'section-title', id: 'ver-title', style: 'margin:0' }, 'Versiones'),
-          demo ? null : h('button', { type: 'button', class: 'btn btn--ghost btn--compact', 'aria-label': 'Subir una nueva versión', onclick: () => fileInput.click() }, icon('upload'), 'Subir versión'),
+          { class: 'view-head view-head--section' },
+          h('h2', { class: 'section-title', id: 'ver-title' }, 'Versiones'),
+          editable
+            ? h('button', { type: 'button', class: 'btn btn--ghost btn--compact', 'aria-label': 'Subir una nueva versión', onclick: () => fileInput.click() }, icon('upload'), 'Subir versión')
+            : null,
         ),
         fileInput,
         h('ul', { class: 'cards', role: 'list' }, ...song.versions.slice().reverse().map((v) => versionRow(song, v))),
       ),
-      demo
+      !editable
         ? null
         : h(
-        'section',
+            'section',
         { class: 'section', 'aria-labelledby': 'data-title' },
         h('h2', { class: 'section-title', id: 'data-title' }, 'Datos'),
         h(
@@ -126,15 +107,7 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
                 title.focus();
                 return;
               }
-              await busy(save, async () => {
-                try {
-                  const { song: updated } = await api<{ song: Song }>('PATCH', `/songs/${song.id}`, { title: title.value, artist: artist.value });
-                  replaceSong(updated);
-                  toast('Cambios guardados.');
-                } catch (err) {
-                  toast(errorMessage(err), 'error');
-                }
-              });
+              await busy(save, () => act(() => api('PATCH', `/songs/${song.id}`, { title: title.value, artist: artist.value }), 'Cambios guardados.'));
             },
           },
           h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Título'), title),
@@ -147,12 +120,13 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
 
   function versionRow(song: Song, v: Version): HTMLElement {
     const isActive = v.id === song.activeVersionId;
+    const editable = canEdit(song);
     return h(
       'li',
       { class: 'card-row version-row', 'data-active': String(isActive) },
       h(
         'div',
-        { style: 'min-width:0;display:grid' },
+        { class: 'card-text' },
         h('span', { class: 'card-title' }, v.label),
         h('span', { class: 'card-sub' }, `${time(v.durationS)} · ${bytes(v.sizeBytes)} · ${date(v.createdAt)}${v.peaks ? '' : ' · sin forma de onda'}`),
       ),
@@ -162,63 +136,36 @@ export function renderSong(root: HTMLElement, id: string): Dispose {
         iconButton('play', `Reproducir ${v.label}`, {
           onclick: () => {
             if (player.current?.song.id === song.id) switchVersion(v.id);
-            else {
-              playList([{ ...song, activeVersionId: v.id }], 0, { source: song.title });
-            }
+            else playList([{ ...song, activeVersionId: v.id }], 0, { source: song.title });
           },
         }),
-        isActive || (isDemo() || !!song.shared)
-          ? null
-          : h(
+        editable && !isActive
+          ? h(
               'button',
               {
                 type: 'button',
                 class: 'btn btn--plain',
-                onclick: async () => {
-                  try {
-                    const { song: updated } = await api<{ song: Song }>('PATCH', `/songs/${song.id}`, { activeVersionId: v.id });
-                    replaceSong(updated);
-                    toast(`«${v.label}» es ahora la versión activa.`);
-                  } catch (err) {
-                    toast(errorMessage(err), 'error');
-                  }
-                },
+                onclick: () => void act(() => api('PATCH', `/songs/${song.id}`, { activeVersionId: v.id }), `«${v.label}» es ahora la versión activa.`),
               },
               'Hacer activa',
-            ),
-        (isDemo() || !!song.shared)
-          ? null
-          : iconButton('edit', `Renombrar ${v.label}`, {
-          onclick: async () => {
-            const label = await promptDialog({ title: 'Renombrar versión', label: 'Nombre de la versión', value: v.label, confirm: 'Guardar', maxLength: 60 });
-            if (!label) return;
-            try {
-              await api('PATCH', `/versions/${v.id}`, { label });
-              await loadSongs(true);
-              const s = songById(song.id);
-              if (s) replaceSong(s);
-            } catch (err) {
-              toast(errorMessage(err), 'error');
-            }
-          },
-        }),
-        (isDemo() || !!song.shared)
-          ? null
-          : iconButton('trash', `Borrar ${v.label}`, {
-          onclick: async () => {
-            const ok = await confirmDialog({ title: `¿Borrar «${v.label}»?`, body: 'Se borrará este archivo; las demás versiones se quedan. No se puede deshacer.', confirm: 'Borrar versión', danger: true });
-            if (!ok) return;
-            try {
-              await api('DELETE', `/versions/${v.id}`);
-              await loadSongs(true);
-              const s = songById(song.id);
-              if (s) replaceSong(s);
-              toast('Versión borrada.');
-            } catch (err) {
-              toast(errorMessage(err), 'error');
-            }
-          },
-        }),
+            )
+          : null,
+        editable
+          ? iconButton('edit', `Renombrar ${v.label}`, {
+              onclick: async () => {
+                const label = await promptDialog({ title: 'Renombrar versión', label: 'Nombre de la versión', value: v.label, confirm: 'Guardar', maxLength: 60 });
+                if (label) await act(() => api('PATCH', `/versions/${v.id}`, { label }));
+              },
+            })
+          : null,
+        editable
+          ? iconButton('trash', `Borrar ${v.label}`, {
+              onclick: async () => {
+                const ok = await confirmDialog({ title: `¿Borrar «${v.label}»?`, body: 'Se borrará este archivo; las demás versiones se quedan. No se puede deshacer.', confirm: 'Borrar versión', danger: true });
+                if (ok) await act(() => api('DELETE', `/versions/${v.id}`), 'Versión borrada.');
+              },
+            })
+          : null,
       ),
     );
   }

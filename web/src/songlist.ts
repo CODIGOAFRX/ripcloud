@@ -1,11 +1,11 @@
-// Lista de canciones reutilizable: biblioteca, playlists, lanzamientos y enlaces públicos.
+// Lista de canciones reutilizable: biblioteca, lanzamientos y enlaces públicos.
 import type { Song } from './api';
 import { songArt } from './art';
-import { h, icon, iconButton } from './dom';
-import { plural, time } from './format';
+import { h, icon } from './dom';
+import { artistLine, plural, time } from './format';
 import { onPlayer, player, playList, togglePlay } from './player';
 import { songDuration } from './store';
-import { openMenu, type MenuItem } from './ui';
+import { menuButton, type MenuItem } from './ui';
 import type { MiniWave } from './waveform';
 
 export interface SongListOptions {
@@ -17,11 +17,11 @@ export interface SongListOptions {
   art?: (song: Song) => HTMLElement | null;
   /** Permite reordenar arrastrando (tirador táctil/ratón y fila en escritorio). */
   onReorder?: (songIds: string[]) => void;
-  numbered?: boolean;
+  /** Cabecera de columnas (#, Título, Versiones, Duración). Las listas de un lanzamiento no la llevan. */
+  header?: boolean;
   className?: string;
 }
 
-/** Devuelve la lista y una función para soltar los escuchadores al salir de la vista. */
 export function songList(songs: Song[], opts: SongListOptions): { el: HTMLElement; dispose: () => void } {
   const canReorder = Boolean(opts.onReorder && songs.length > 1);
   const currentSongs = [...songs];
@@ -30,11 +30,11 @@ export function songList(songs: Song[], opts: SongListOptions): { el: HTMLElemen
     'div',
     { class: 'songs-head', 'aria-hidden': 'true' },
     ...(canReorder ? [h('span', {}, '')] : []),
-    h('span', { style: 'text-align:right' }, '#'),
+    h('span', { class: 'num-col' }, '#'),
     h('span', {}, ''),
     h('span', {}, 'Título'),
     h('span', {}, 'Versiones'),
-    h('span', { style: 'text-align:right' }, 'Duración'),
+    h('span', { class: 'num-col' }, 'Duración'),
     h('span', {}, ''),
   );
   const list = h('ol', { class: 'songs', role: 'list' });
@@ -69,7 +69,7 @@ export function songList(songs: Song[], opts: SongListOptions): { el: HTMLElemen
 
   songs.forEach((song, i) => {
     const custom = opts.art?.(song) ?? null;
-    const art = custom ? { el: custom, waves: [] as MiniWave[] } : songArt(song, opts.token, 'row');
+    const art = custom ? { el: custom, waves: [] as MiniWave[] } : songArt(song, opts.token);
     const versions = song.versions.length;
     const dur = songDuration(song);
     const label = `${song.title}${song.artist ? `, de ${song.artist}` : ''}${versions > 1 ? `, ${versions} versiones` : ''}${dur ? `, ${time(dur)}` : ''}`;
@@ -121,13 +121,9 @@ export function songList(songs: Song[], opts: SongListOptions): { el: HTMLElemen
       h('span', { class: 'row-ver' }, versions > 1 ? plural(versions, 'versión', 'versiones') : ''),
       h('span', { class: 'row-dur' }, time(dur)),
       opts.menu
-        ? iconButton('more', `Más opciones para ${song.title}`, {
-            'aria-haspopup': 'menu',
-            'aria-expanded': 'false',
-            onclick: (e: Event) => {
-              const idx = currentSongs.findIndex((s) => s.id === song.id);
-              openMenu(e.currentTarget as HTMLElement, opts.menu!(song, idx >= 0 ? idx : i), `Opciones de ${song.title}`);
-            },
+        ? menuButton(`Más opciones para ${song.title}`, `Opciones de ${song.title}`, () => {
+            const idx = currentSongs.findIndex((s) => s.id === song.id);
+            return opts.menu!(song, idx >= 0 ? idx : i);
           })
         : h('span', {}),
     );
@@ -163,8 +159,7 @@ export function songList(songs: Song[], opts: SongListOptions): { el: HTMLElemen
   sync();
 
   const classes = ['songs-wrap', opts.className ?? '', canReorder ? 'songs--reorder' : ''].filter(Boolean).join(' ');
-  const el = h('div', { class: classes }, head, list);
-  if (opts.className?.includes('songs--release')) head.remove();
+  const el = h('div', { class: classes }, opts.header === false ? null : head, list);
   return {
     el,
     dispose: () => {
@@ -234,7 +229,6 @@ function attachDragReorder(list: HTMLOListElement, onCommit: () => void): () => 
       const desiredTop = pointerY - grabOffsetY;
       const visualCenter = desiredTop + li.offsetHeight / 2;
 
-      // Mueve el elemento en el DOM mientras el centro visual cruce la mitad de sus vecinos.
       while (true) {
         const prev = li.previousElementSibling as HTMLElement | null;
         if (prev && visualCenter < listRect.top + prev.offsetTop + prev.offsetHeight / 2) {
@@ -327,7 +321,6 @@ function attachDragReorder(list: HTMLOListElement, onCommit: () => void): () => 
         /* ya liberado */
       }
       if (!commit) {
-        // Restaura orden inicial si se canceló el gesto.
         const map = new Map([...list.children].map((c) => [(c as HTMLElement).dataset.song, c]));
         initialIds.forEach((id) => {
           const node = map.get(id);
@@ -358,12 +351,6 @@ function attachDragReorder(list: HTMLOListElement, onCommit: () => void): () => 
     list.removeEventListener('pointerdown', onPointerDown);
     list.removeEventListener('click', onClickCapture, true);
   };
-}
-
-/** Artista; en canciones compartidas conmigo, también de quién son. */
-export function artistLine(song: Song): string {
-  if (song.shared && song.owner) return song.artist ? `${song.artist} · de ${song.owner}` : `de ${song.owner}`;
-  return song.artist || 'Artista desconocido';
 }
 
 export function skeletonRows(n = 6): HTMLElement {

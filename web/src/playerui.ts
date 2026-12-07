@@ -1,7 +1,7 @@
 // Interfaz del reproductor: barra fija (mini en móvil) y vista "reproduciendo".
-import { bigCover, songArt, type Art } from './art';
+import { bigCover, coverSlot, type Art } from './art';
 import { $, clear, h, icon, iconButton } from './dom';
-import { time } from './format';
+import { artistName, time } from './format';
 import { cycleRepeat, jumpTo, next, onPlayer, player, prev, seek, setShuffle, setVolume, switchVersion, toggleMute, togglePlay } from './player';
 import { toast } from './ui';
 import { WaveScrubber } from './waveform';
@@ -310,7 +310,6 @@ function attachNowSwipeDismiss(d: HTMLDialogElement): void {
         return;
       }
 
-      // Vuelve suavemente a su sitio si no llegó al umbral.
       d.style.transform = '';
       d.style.removeProperty('--swipe-backdrop');
       if (reduce || offset < 1) {
@@ -413,12 +412,12 @@ function renderTrack(): void {
   const { song } = item;
   const v = player.version;
   refs.barTitle.textContent = song.title;
-  refs.barArtist.textContent = song.artist || 'Artista desconocido';
+  refs.barArtist.textContent = artistName(song);
   refs.barTrack.setAttribute('aria-label', `Abrir reproducción: ${song.title}${song.artist ? `, de ${song.artist}` : ''}`);
   refs.nowTitle.textContent = song.title;
-  refs.nowArtist.textContent = song.artist || 'Artista desconocido';
+  refs.nowArtist.textContent = artistName(song);
   refs.nowSource.textContent = player.source;
-  barArtState = songArt(song, item.token, 'bar');
+  barArtState = coverSlot(song, item.token, 48);
   clear(refs.barArt, barArtState.el);
   refs.nowArt.hidden = !song.cover;
   clear(refs.nowArt, song.cover ? bigCover(song.cover, item.token) : null);
@@ -428,7 +427,6 @@ function renderTrack(): void {
   nowScrub.setPeaks(v?.peaks ?? null, prevPeaks);
   (renderTrack as { lastSong?: string }).lastSong = song.id;
 
-  // Versiones: select en la barra, botones segmentados en la vista grande.
   const many = song.versions.length > 1;
   refs.barVersionWrap.hidden = !many;
   clear(refs.barVersion, ...song.versions.map((ver) => h('option', { value: ver.id, selected: ver.id === item.versionId }, ver.label)));
@@ -529,7 +527,7 @@ function renderQueue(): void {
           'button',
           { type: 'button', class: 'queue-item', onclick: () => jumpTo(i) },
           h('span', { class: 'queue-title' }, item.song.title),
-          h('span', { class: 'queue-artist' }, item.song.artist || 'Artista desconocido'),
+          h('span', { class: 'queue-artist' }, artistName(item.song)),
         ),
       ),
     ),

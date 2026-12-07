@@ -1,5 +1,6 @@
 // Prueba de humo de la API de RIPCLOUD contra un servidor local (`npm run dev`).
 // Uso: RIPCLOUD_URL=http://127.0.0.1:8110/proyecto/ripcloud node tests/smoke.mjs
+// Deja en la base dos usuarios de prueba (smoke_* y amigo_*): bórralos si la apuntas a producción.
 import { deflateSync, crc32 } from 'node:zlib';
 
 const BASE = (process.env.RIPCLOUD_URL ?? 'http://localhost:8110/proyecto/ripcloud').replace(/\/$/, '');
@@ -65,9 +66,9 @@ async function main() {
   check('registro de usuario', r.status === 201, `HTTP ${r.status}`);
   r = await api('POST', '/auth/login', { json: { username, password } });
   check('login', r.status === 200, `HTTP ${r.status}`);
-  r = await api('GET', '/me');
+  r = await api('GET', '/library');
   const used0 = r.data?.user?.usedBytes;
-  check('/me con cuota de 100 MB', r.status === 200 && r.data?.user?.quotaBytes === 104857600, JSON.stringify(r.data));
+  check('/library con cuota de 100 MB', r.status === 200 && r.data?.user?.quotaBytes === 104857600, JSON.stringify(r.data));
 
   const wav = makeWav();
   r = await api('POST', '/uploads', { json: { filename: 'smoke.wav', size: wav.length, mime: 'audio/wav' } });
@@ -78,11 +79,11 @@ async function main() {
     const c = await api('POST', `/uploads/${uploadId}/complete`, {
       json: { parts: [{ partNumber: p.data?.partNumber ?? 1, etag: p.data?.etag }], title: 'Humo', artist: 'Tester', durationS: 0.5, peaks: [0.5, 0.5] },
     });
-    songId = c.data?.song?.id; versionId = c.data?.versionId;
+    songId = c.data?.songId; versionId = c.data?.versionId;
     check('completar subida multiparte', c.status === 201 && songId && versionId, `HTTP ${c.status} ${JSON.stringify(c.data)}`);
   }
-  r = await api('GET', '/songs');
-  check('la canción aparece en /songs', r.status === 200 && (r.data?.songs ?? []).some((s) => s.id === songId), `HTTP ${r.status}`);
+  r = await api('GET', '/library');
+  check('la canción aparece en la biblioteca', r.status === 200 && (r.data?.songs ?? []).some((s) => s.id === songId), `HTTP ${r.status}`);
 
   r = await api('GET', `/versions/${versionId}/stream`, { headers: { range: 'bytes=0-99' } });
   check('stream con Range → 206 y Content-Range', r.status === 206 && r.headers.get('content-range') === `bytes 0-99/${wav.length}`,
@@ -92,7 +93,7 @@ async function main() {
   check('subida de 101 MB → 413', r.status === 413, `HTTP ${r.status}`);
 
   r = await api('POST', '/releases', { json: { title: 'Álbum de humo', kind: 'album' } });
-  const releaseId = r.data?.release?.id ?? r.data?.id;
+  const releaseId = r.data?.id;
   check('crear lanzamiento tipo álbum', (r.status === 201 || r.status === 200) && releaseId, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
   r = await api('PUT', `/releases/${releaseId}/cover`, { body: makePng(), headers: { 'content-type': 'image/png' } });
   const cover = r.data?.cover;
@@ -104,6 +105,14 @@ async function main() {
   // ── Compartir el lanzamiento con otro usuario registrado ──
   r = await api('PUT', `/releases/${releaseId}/items`, { json: { songIds: [songId] } });
   check('añadir la canción al lanzamiento', r.status === 200, `HTTP ${r.status}`);
+  r = await api('POST', '/uploads', { json: { filename: 'dentro.wav', size: wav.length, mime: 'audio/wav' } });
+  const inner = r.data?.uploadId;
+  const ip = await api('PUT', `/uploads/${inner}/parts/1`, { body: wav, headers: { 'content-type': 'application/octet-stream' } });
+  const ic = await api('POST', `/uploads/${inner}/complete`, { json: { parts: [{ partNumber: 1, etag: ip.data?.etag }], releaseId } });
+  r = await api('GET', '/library');
+  const rel = (r.data?.releases ?? []).find((x) => x.id === releaseId);
+  check('subir dentro del lanzamiento la añade al final', ic.status === 201 && rel?.songIds?.join() === [songId, ic.data?.songId].join(), JSON.stringify(rel?.songIds));
+  await api('DELETE', `/songs/${ic.data?.songId}`);
   const friend = client();
   const friendName = `amigo_${Math.random().toString(36).slice(2, 10)}`;
   r = await friend('POST', '/auth/register', { json: { username: friendName, password } });
@@ -113,16 +122,16 @@ async function main() {
   check('compartir con usuario inexistente → 404', r.status === 404, `HTTP ${r.status}`);
   r = await api('POST', `/releases/${releaseId}/members`, { json: { username: friendName.toUpperCase() } });
   check('el dueño comparte el lanzamiento (sin distinguir mayúsculas)', r.status === 201, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
-  r = await friend('GET', '/releases');
+  r = await friend('GET', '/library');
   const seen = (r.data?.releases ?? []).find((x) => x.id === releaseId);
-  check('el miembro lo ve en /releases con shared:true y owner', seen?.shared === true && seen?.owner === username, JSON.stringify(seen));
-  r = await friend('GET', '/songs');
+  check('el miembro lo ve en sus lanzamientos con shared:true y owner', seen?.shared === true && seen?.owner === username, JSON.stringify(seen));
+  r = await friend('GET', '/library');
   check('la canción compartida sale en su biblioteca', (r.data?.songs ?? []).some((x) => x.id === songId && x.shared === true), `HTTP ${r.status}`);
   r = await friend('GET', `/versions/${versionId}/stream`, { headers: { range: 'bytes=0-99' } });
   check('el miembro hace stream → 206', r.status === 206, `HTTP ${r.status}`);
   r = await friend('GET', `/covers/${cover}`);
   check('el miembro ve la portada', r.status === 200, `HTTP ${r.status}`);
-  r = await friend('GET', '/me');
+  r = await friend('GET', '/library');
   check('lo compartido no cuenta en su cuota', r.data?.user?.usedBytes === 0, JSON.stringify(r.data));
   r = await friend('PATCH', `/releases/${releaseId}`, { json: { title: 'Mío' } });
   check('el miembro recibe 403 al renombrar', r.status === 403, `HTTP ${r.status}`);
@@ -130,7 +139,7 @@ async function main() {
   check('el miembro recibe 403 al borrar', r.status === 403, `HTTP ${r.status}`);
   r = await api('DELETE', `/releases/${releaseId}/members/${friendId}`);
   check('el dueño lo quita', r.status === 200, `HTTP ${r.status}`);
-  r = await friend('GET', '/releases');
+  r = await friend('GET', '/library');
   check('el miembro deja de verlo', !(r.data?.releases ?? []).some((x) => x.id === releaseId), JSON.stringify(r.data));
   r = await friend('GET', `/versions/${versionId}/stream`, { headers: { range: 'bytes=0-99' } });
   check('y su stream da 403/404', r.status === 403 || r.status === 404, `HTTP ${r.status}`);
@@ -145,20 +154,20 @@ async function main() {
   const demo = client();
   r = await demo('POST', '/auth/login', { json: { username: 'demo', password: 'demo' } });
   check('login demo', r.status === 200, `HTTP ${r.status}`);
-  r = await demo('GET', '/songs');
+  r = await demo('GET', '/library');
   const demoSongs = r.data?.songs ?? [];
   check('demo lista canciones', r.status === 200 && demoSongs.length > 0, `HTTP ${r.status}, ${demoSongs.length} canciones`);
   r = await demo('DELETE', `/songs/${demoSongs[0]?.id ?? 'x'}`);
   check('demo recibe 403 al borrar', r.status === 403, `HTTP ${r.status}`);
 
-  r = await client()('GET', '/me');
-  check('/me sin sesión → 200 con user null', r.status === 200 && r.data?.user === null, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
+  r = await client()('GET', '/library');
+  check('/library sin sesión → 200 con user null', r.status === 200 && r.data?.user === null, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
 
-  r = await api('GET', '/me');
+  r = await api('GET', '/library');
   const usedBefore = r.data?.user?.usedBytes;
   r = await api('DELETE', `/songs/${songId}`);
   check('borrar canción propia', r.status === 200 || r.status === 204, `HTTP ${r.status}`);
-  r = await api('GET', '/me');
+  r = await api('GET', '/library');
   const usedAfter = r.data?.user?.usedBytes;
   check('borrar libera cuota (used_bytes baja)', usedAfter < usedBefore, `antes ${usedBefore}, después ${usedAfter} (inicio ${used0})`);
 }

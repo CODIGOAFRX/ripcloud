@@ -1,6 +1,6 @@
+import { songVisible } from './access';
 import type { Env } from './env';
 import { HttpError, requireUser, type Ctx } from './http';
-import { canReadSong } from './access';
 import type { VersionRow } from './library';
 
 /**
@@ -43,7 +43,6 @@ export async function streamObject(env: Env, request: Request, v: Pick<VersionRo
   });
 }
 
-/** `bytes=a-b`, `bytes=a-` o `bytes=-n`. Solo un rango; si hay varios se usa el primero. */
 export function parseRange(header: string, size: number): { start: number; end: number } | null {
   const m = /^bytes=(\d*)-(\d*)/.exec(header.trim());
   if (!m || (m[1] === '' && m[2] === '') || size === 0) return null;
@@ -64,12 +63,12 @@ export function parseRange(header: string, size: number): { start: number; end: 
 
 export async function streamVersion(ctx: Ctx): Promise<Response> {
   const user = requireUser(ctx);
-  const v = await ctx.env.DB.prepare('SELECT song_id, user_id, r2_key, size_bytes, mime FROM versions WHERE id = ?')
-    .bind(ctx.params.id)
+  // Safari pide muchos rangos por canción: acceso y datos del archivo en una sola consulta.
+  const v = await ctx.env.DB.prepare(
+    `SELECT v.r2_key, v.size_bytes, v.mime FROM versions v JOIN songs s ON s.id = v.song_id WHERE v.id = ? AND ${songVisible('s')}`,
+  )
+    .bind(ctx.params.id, user.id, user.id)
     .first<VersionRow>();
-  // Dueño, o miembro de un lanzamiento que contiene la canción.
-  if (!v || (v.user_id !== user.id && !(await canReadSong(ctx.env, user.id, v.song_id)))) {
-    throw new HttpError(404, 'No encuentro esa versión. Puede que se haya borrado o que ya no la compartan contigo.');
-  }
+  if (!v) throw new HttpError(404, 'No encuentro esa versión. Puede que se haya borrado o que ya no la compartan contigo.');
   return streamObject(ctx.env, ctx.request, v);
 }

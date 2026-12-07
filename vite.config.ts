@@ -1,12 +1,13 @@
 import { defineConfig } from 'vite';
+import { BASE } from './shared/contract';
 
 // El Worker recibe la ruta completa (/proyecto/ripcloud/...), así que la interfaz
 // se compila dentro de dist/proyecto/ripcloud/.
 export default defineConfig({
   root: 'web',
-  base: '/proyecto/ripcloud/',
+  base: `${BASE}/`,
   build: {
-    outDir: '../dist/proyecto/ripcloud',
+    outDir: `../dist${BASE}`,
     emptyOutDir: true,
     target: 'es2022',
     assetsInlineLimit: 0,

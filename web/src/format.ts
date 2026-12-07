@@ -1,3 +1,5 @@
+import type { ReleaseKind, Song } from './api';
+
 const nf1 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 const nf0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
 const df = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -35,4 +37,17 @@ export function date(ms: number): string {
 
 export function plural(n: number, one: string, many: string): string {
   return `${nf0.format(n)} ${n === 1 ? one : many}`;
+}
+
+export const artistName = (song: Song): string => song.artist || 'Artista desconocido';
+
+export function artistLine(song: Song): string {
+  if (song.shared) return song.artist ? `${song.artist} · de ${song.owner}` : `de ${song.owner}`;
+  return artistName(song);
+}
+
+export const KIND_LABEL: Record<ReleaseKind, string> = { album: 'Álbum', singles: 'Singles' };
+
+export function longDate(isoDay: string): string {
+  return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${isoDay}T12:00:00`));
 }

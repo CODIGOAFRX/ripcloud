@@ -450,6 +450,20 @@ p {
   gap: 6px;
 }
 
+.field--bare {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.field--bare > legend {
+  margin-bottom: 6px;
+}
+
+.field--roomy {
+  gap: 14px;
+}
+
 .field-label {
   font-size: 0.8125rem;
   font-weight: 600;
@@ -635,6 +649,18 @@ p {
 
 .section {
   margin-top: 40px;
+}
+
+.section--first {
+  margin-top: 0;
+}
+
+.view-head--section {
+  margin-bottom: 12px;
+}
+
+.view-head--section .section-title {
+  margin: 0;
 }
 
 .section-title {
@@ -1100,6 +1126,10 @@ p {
   max-width: 420px;
 }
 
+.quota--spaced {
+  margin-bottom: 24px;
+}
+
 /* ───────── reproductor fijo ───────── */
 
 .player {
@@ -1127,7 +1157,7 @@ p {
   border-radius: var(--radius);
   background: none;
   text-align: left;
-  transition: background-color 150ms ease;
+  transition: background-color 150ms ease, transform 160ms var(--ease-out);
 }
 
 .pb-track:hover {
@@ -1621,6 +1651,15 @@ p {
   overflow-y: auto;
 }
 
+.pick-list--short {
+  max-height: 240px;
+}
+
+.pick-text {
+  display: grid;
+  min-width: 0;
+}
+
 .pick-item {
   display: flex;
   align-items: center;
@@ -1830,7 +1869,7 @@ p {
   color: var(--faint);
 }
 
-/* ───────── canción, playlists, ajustes, admin ───────── */
+/* ───────── canción, ajustes, admin ───────── */
 
 .song-hero {
   display: grid;
@@ -1870,24 +1909,18 @@ p {
   background: var(--s1);
 }
 
-.card-row a.card-link {
-  text-decoration: none;
-  display: grid;
-  min-width: 0;
-}
-
-.card-row a.card-link::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-
-.card-row {
-  position: relative;
-}
-
 .card-row:hover {
   background: var(--s2);
+}
+
+.card-row--stack {
+  grid-template-columns: 1fr;
+}
+
+.card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 .card-row .row-actions {
@@ -1919,13 +1952,6 @@ p {
   content: ' · activa';
   color: var(--accent);
   font-weight: 600;
-}
-
-.inline-form {
-  display: flex;
-  gap: 8px;
-  max-width: 520px;
-  margin-bottom: 24px;
 }
 
 .share-box {
@@ -2789,4 +2815,187 @@ kbd {
   .release-card:hover .cover {
     transform: none;
   }
+}
+
+.btn--start {
+  justify-self: start;
+}
+
+.num-col {
+  text-align: right;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+/* ───────── navegación: entrar en un detalle y volver ─────────
+   Solo se mueve el contenido; barra lateral, reproductor y pestañas se quedan quietos.
+   Cambiar de pestaña no anima (se hace decenas de veces al día). */
+.main {
+  view-transition-name: main;
+  background: var(--bg);
+  touch-action: pan-y pinch-zoom;
+}
+
+.side {
+  view-transition-name: side;
+}
+
+.player {
+  view-transition-name: player;
+}
+
+.tabs {
+  view-transition-name: tabs;
+}
+
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-group(side),
+::view-transition-group(player),
+::view-transition-group(tabs) {
+  animation: none;
+}
+
+::view-transition-group(main),
+::view-transition-old(main),
+::view-transition-new(main) {
+  animation-duration: 280ms;
+  animation-timing-function: var(--ease-drawer);
+  animation-fill-mode: both;
+}
+
+::view-transition-old(main),
+::view-transition-new(main) {
+  mix-blend-mode: normal;
+}
+
+html:active-view-transition-type(forward)::view-transition-new(main) {
+  animation-name: rc-in-from-right;
+}
+
+html:active-view-transition-type(forward)::view-transition-old(main) {
+  animation-name: rc-recede-left;
+}
+
+html:active-view-transition-type(backward)::view-transition-old(main) {
+  z-index: 1;
+  animation-name: rc-out-to-right;
+}
+
+html:active-view-transition-type(backward)::view-transition-new(main) {
+  animation-name: rc-return-from-left;
+}
+
+@keyframes rc-in-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rc-out-to-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rc-recede-left {
+  to {
+    transform: translateX(-25%);
+    opacity: 0.4;
+  }
+}
+
+@keyframes rc-return-from-left {
+  from {
+    transform: translateX(-25%);
+    opacity: 0.4;
+  }
+}
+
+/* En escritorio la pantalla es ancha: un desplazamiento corto con fundido basta. */
+@media (min-width: 900px) {
+  @keyframes rc-in-from-right {
+    from {
+      transform: translateX(40px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes rc-out-to-right {
+    to {
+      transform: translateX(40px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes rc-recede-left {
+    to {
+      transform: translateX(-16px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes rc-return-from-left {
+    from {
+      transform: translateX(-16px);
+      opacity: 0;
+    }
+  }
+
+  ::view-transition-group(main),
+  ::view-transition-old(main),
+  ::view-transition-new(main) {
+    animation-duration: 220ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(main),
+  ::view-transition-old(main),
+  ::view-transition-new(main) {
+    animation: none;
+  }
+}
+
+/* ───────── respuesta al pulsar ───────── */
+.row:active {
+  background: var(--s2);
+}
+
+.tab .ico,
+.tab .tab-pill {
+  transition: transform 160ms var(--ease-out);
+}
+
+.release-card:active .cover {
+  transform: scale(0.98);
+}
+
+.tab:active .ico,
+.tab:active .tab-pill {
+  transform: scale(0.92);
+}
+
+.pb-track:active {
+  transform: scale(0.98);
+}
+
+/* Sin la espera del doble toque en el iPhone */
+a,
+button,
+label,
+summary {
+  touch-action: manipulation;
+}
+
+.menu.menu--sheet {
+  overscroll-behavior: contain;
+}
+
+/* Bibliotecas largas: las filas fuera de pantalla no se pintan */
+.songs > .row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
 }

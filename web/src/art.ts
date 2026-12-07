@@ -10,10 +10,6 @@ export interface Art {
   waves: MiniWave[];
 }
 
-/**
- * Casilla cuadrada de portada. Nunca queda vacía: sin portada, dibuja dentro
- * una mini onda con los picos de la canción sobre la superficie elevada.
- */
 export function coverSlot(song: Song, token?: string, px = 40): Art {
   if (song.cover) {
     return {
@@ -27,25 +23,19 @@ export function coverSlot(song: Song, token?: string, px = 40): Art {
   return { el: h('span', { class: 'cover-slot cover-slot--wave', style: `width:${px}px;height:${px}px`, 'aria-hidden': 'true' }, wave.el), waves: [wave] };
 }
 
-export function songArt(song: Song, token?: string, size: 'row' | 'bar' = 'row'): Art {
-  if (size === 'bar') return coverSlot(song, token, 48);
-  // En las listas, la casilla de portada va siempre seguida de la onda ancha: la onda es la firma.
+/** Miniatura de las listas: la casilla de portada seguida de la onda ancha, que es la firma. */
+export function songArt(song: Song, token?: string): Art {
   const slot = coverSlot(song, token, 40);
   const wave = new MiniWave(activeVersion(song)?.peaks ?? null, 96, 24);
   wave.el.classList.add('row-wave');
   return { el: h('span', { class: 'art' }, slot.el, wave.el), waves: [...slot.waves, wave] };
 }
 
-/** Portada grande (lanzamientos, vista reproduciendo); hueco neutro si no hay imagen. */
 export function bigCover(ref: string | null, token?: string, alt = ''): HTMLElement {
   if (!ref) return h('div', { class: 'cover cover--empty', 'aria-hidden': 'true' });
-  return h('img', { class: 'cover cover--big', src: coverUrl(ref, token), alt, decoding: 'async', draggable: 'false' });
+  return h('img', { class: 'cover cover--big', src: coverUrl(ref, token), alt, decoding: 'async', draggable: 'false', width: 1200, height: 1200 });
 }
 
-/**
- * Prepara la imagen elegida: recorte cuadrado centrado, como mucho 1200 px,
- * a WebP (o JPEG si el navegador no sabe codificar WebP). Así la portada pesa poco.
- */
 export async function prepareCover(file: File): Promise<Blob> {
   if (!/^image\//.test(file.type)) throw new Error('Ese archivo no es una imagen. Elige un JPEG, PNG o WebP.');
   let bitmap: ImageBitmap;
@@ -70,7 +60,6 @@ export async function prepareCover(file: File): Promise<Blob> {
   return blob;
 }
 
-/** Abre el selector de imágenes y devuelve el archivo elegido (o null). */
 export function pickImage(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp' });

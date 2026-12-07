@@ -5,7 +5,7 @@ import { sqlString, wrangler } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const username = args.find((a) => !a.startsWith('--'));
-if (!username || !/^[a-z0-9_.-]{3,32}$/.test(username)) {
+if (!username) {
   console.error('Uso: npm run admin -- <usuario> [--remote]');
   process.exit(1);
 }

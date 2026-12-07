@@ -17,10 +17,6 @@ export function json(data: unknown, status = 200, headers: HeadersInit = {}): Re
   });
 }
 
-export function errorResponse(status: number, message: string): Response {
-  return json({ error: message }, status);
-}
-
 export async function readJson<T = Record<string, unknown>>(request: Request): Promise<T> {
   const type = request.headers.get('content-type') ?? '';
   if (!type.includes('application/json')) {
@@ -38,7 +34,6 @@ export interface Ctx {
   env: Env;
   url: URL;
   params: Record<string, string>;
-  /** Usuario de la sesión, si la hay. */
   user: UserRow | null;
   waitUntil(p: Promise<unknown>): void;
 }
@@ -52,7 +47,6 @@ interface Route {
   handler: Handler;
 }
 
-/** Enrutador mínimo: patrones con segmentos `:param`. */
 export class Router {
   private routes: Route[] = [];
 
@@ -91,9 +85,19 @@ export function newId(): string {
   return crypto.randomUUID().replace(/-/g, '');
 }
 
-export function now(): number {
-  return Date.now();
+export function randomToken(bytes: number): string {
+  const raw = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+/** D1 admite un número limitado de parámetros por consulta. */
+export function inChunks<T>(items: T[], size = 90): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(',');
 
 export function requireUser(ctx: Ctx): UserRow {
   if (!ctx.user) throw new HttpError(401, 'Tu sesión ha caducado. Vuelve a entrar.');

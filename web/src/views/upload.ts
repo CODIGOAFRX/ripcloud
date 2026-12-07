@@ -1,12 +1,12 @@
 import { h, icon, iconButton } from '../dom';
 import { bytes } from '../format';
-import { isDemo, on, songById, store } from '../store';
+import { canEdit, onLibrary, songById, store } from '../store';
 import { quotaMeter } from '../ui';
-import { ACCEPT, cancel, clearFinished, enqueue, jobs, onJobs, type Job } from '../uploader';
+import { ACCEPT, cancel, clearFinished, enqueue, isLive, jobs, onJobs, type Job } from '../uploader';
 import { viewHead, type Dispose } from './common';
 
 export function renderUpload(root: HTMLElement): Dispose {
-  const demo = isDemo();
+  const demo = !canEdit();
   const input = h('input', {
     type: 'file',
     multiple: true,
@@ -44,7 +44,7 @@ export function renderUpload(root: HTMLElement): Dispose {
     h('button', { type: 'button', class: 'btn btn--primary', disabled: demo, onclick: () => input.click() }, 'Elegir archivos'),
     input,
   );
-  const quotaBox = h('div', { class: 'quota--wide', style: 'margin-bottom:24px' });
+  const quotaBox = h('div', { class: 'quota--wide quota--spaced' });
   const list = h('ul', { class: 'uploads', role: 'list', 'aria-label': 'Subidas' });
   const clearBtn = h('button', { type: 'button', class: 'btn btn--plain', onclick: clearFinished }, 'Limpiar terminadas');
   const rows = new Map<number, HTMLElement>();
@@ -57,7 +57,7 @@ export function renderUpload(root: HTMLElement): Dispose {
     const li = h(
       'li',
       { class: 'upload' },
-      h('div', { style: 'min-width:0;display:grid;gap:2px' }, h('span', { class: 'upload-name' }, job.file.name), status),
+      h('div', { class: 'card-text' }, h('span', { class: 'upload-name' }, job.file.name), status),
       act,
       h('div', { class: 'progress', 'aria-hidden': 'true' }, bar),
     );
@@ -66,9 +66,12 @@ export function renderUpload(root: HTMLElement): Dispose {
       const pct = Math.round(job.progress * 100);
       status.textContent = `${target ? `Nueva versión de «${target}» · ` : ''}${bytes(job.file.size)} · ${job.message}${job.status === 'uploading' ? ` ${pct} %` : ''}`;
       bar.style.setProperty('--p', String(job.status === 'done' ? 1 : job.progress));
-      const live = ['queued', 'analyzing', 'uploading', 'finishing'].includes(job.status);
       act.replaceChildren(
-        live ? iconButton('close', `Cancelar ${job.file.name}`, { onclick: () => cancel(job) }) : job.status === 'done' && job.song ? h('a', { class: 'btn btn--plain', href: `#/cancion/${job.song.id}` }, 'Ver') : h('span', {}),
+        isLive(job)
+          ? iconButton('close', `Cancelar ${job.file.name}`, { onclick: () => cancel(job) })
+          : job.doneSongId
+            ? h('a', { class: 'btn btn--plain', href: `#/cancion/${job.doneSongId}` }, 'Ver')
+            : h('span', {}),
       );
     };
     (li as HTMLElement & { update?: () => void }).update = update;
@@ -85,7 +88,7 @@ export function renderUpload(root: HTMLElement): Dispose {
         return r;
       }),
     );
-    clearBtn.hidden = !jobs.some((j) => ['done', 'error', 'cancelled'].includes(j.status));
+    clearBtn.hidden = jobs.every(isLive);
   };
   const drawQuota = () => quotaBox.replaceChildren(store.user ? quotaMeter(store.user) : '');
 
@@ -106,10 +109,10 @@ export function renderUpload(root: HTMLElement): Dispose {
     onJobs((job) => {
       if (job && rows.has(job.id)) {
         (rows.get(job.id) as HTMLElement & { update: () => void }).update();
-        clearBtn.hidden = !jobs.some((j) => ['done', 'error', 'cancelled'].includes(j.status));
+        clearBtn.hidden = jobs.every(isLive);
       } else drawAll();
     }),
-    on('user', drawQuota),
+    onLibrary(drawQuota),
   ];
   return () => offs.forEach((f) => f());
 }

@@ -1,6 +1,7 @@
 import { errorMessage } from '../api';
-import { h, icon, iconButton } from '../dom';
-import { openMenu, type MenuItem } from '../ui';
+import { h, icon } from '../dom';
+import { back } from '../nav';
+import { menuButton, type MenuItem } from '../ui';
 
 export type Dispose = () => void;
 
@@ -13,8 +14,23 @@ export function viewHead(title: string, sub?: string | Node | null, actions: Nod
   );
 }
 
+/** Volver: a la lista de la que vienes (con su scroll) o, si se entró directo, a `href`. */
 export function backLink(href: string, label: string): HTMLElement {
-  return h('a', { class: 'back', href }, icon('chevronLeft'), label);
+  return h(
+    'a',
+    {
+      class: 'back',
+      href,
+      onclick: (e: Event) => {
+        const m = e as MouseEvent;
+        if (m.button !== 0 || m.metaKey || m.ctrlKey || m.shiftKey || m.altKey) return;
+        e.preventDefault();
+        back(href);
+      },
+    },
+    icon('chevronLeft'),
+    label,
+  );
 }
 
 export function errorState(err: unknown, retry: () => void): HTMLElement {
@@ -27,7 +43,6 @@ export function errorState(err: unknown, retry: () => void): HTMLElement {
   );
 }
 
-/** Activa un botón de envío con estado de carga. */
 export async function busy<T>(btn: HTMLButtonElement, fn: () => Promise<T>): Promise<T> {
   btn.disabled = true;
   btn.setAttribute('aria-busy', 'true');
@@ -39,19 +54,6 @@ export async function busy<T>(btn: HTMLButtonElement, fn: () => Promise<T>): Pro
   }
 }
 
-/** Barra superior de las vistas de detalle: volver a la izquierda, menú ⋯ a la derecha. */
 export function topbar(href: string, label: string, items: (() => MenuItem[]) | null, menuLabel: string): HTMLElement {
-  return h(
-    'div',
-    { class: 'view-topbar' },
-    backLink(href, label),
-    items
-      ? iconButton('more', 'Más opciones', {
-          class: 'icon-btn more-btn',
-          'aria-haspopup': 'menu',
-          'aria-expanded': 'false',
-          onclick: (e: Event) => openMenu(e.currentTarget as HTMLElement, items(), menuLabel),
-        })
-      : null,
-  );
+  return h('div', { class: 'view-topbar' }, backLink(href, label), items ? menuButton('Más opciones', menuLabel, items, 'icon-btn more-btn') : null);
 }

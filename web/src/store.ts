@@ -1,84 +1,64 @@
-// Estado compartido de la sesión con suscripción mínima.
-import { api, type Playlist, type Release, type Share, type Song, type User } from './api';
+// Estado de la sesión: la instantánea de GET /library. Se pinta al instante con la última
+// copia guardada en el dispositivo y se revalida en segundo plano; cada cambio vuelve a leerla.
+import { api, type Library, type Release, type Song } from './api';
 
-type Topic = 'user' | 'songs' | 'playlists' | 'shares' | 'releases';
+const CACHE_KEY = 'rc.library';
 
-export const store = {
-  user: null as User | null,
-  songs: null as Song[] | null,
-  playlists: null as Playlist[] | null,
-  shares: null as Share[] | null,
-  releases: null as Release[] | null,
-};
+export const store: Library & { ready: boolean } = { user: null, songs: [], releases: [], shares: [], ready: false };
 
-const listeners = new Map<Topic, Set<() => void>>();
+const listeners = new Set<() => void>();
 
-export function on(topic: Topic, fn: () => void): () => void {
-  const set = listeners.get(topic) ?? new Set();
-  set.add(fn);
-  listeners.set(topic, set);
-  return () => set.delete(fn);
+export function onLibrary(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
 }
 
-export function emit(topic: Topic): void {
-  listeners.get(topic)?.forEach((fn) => fn());
+function set(lib: Library): void {
+  Object.assign(store, lib, { ready: true });
+  try {
+    if (lib.user) localStorage.setItem(CACHE_KEY, JSON.stringify(lib));
+    else localStorage.removeItem(CACHE_KEY);
+  } catch {
+    /* sin almacenamiento o lleno: solo se pierde el arranque instantáneo */
+  }
+  listeners.forEach((fn) => fn());
+}
+
+/** Carga la copia guardada en este dispositivo. Devuelve true si había una sesión. */
+export function hydrate(): boolean {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return false;
+    Object.assign(store, JSON.parse(raw) as Library, { ready: true });
+    return !!store.user;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncLibrary(): Promise<void> {
+  set(await api<Library>('GET', '/library'));
+}
+
+export function clearSession(): void {
+  set({ user: null, songs: [], releases: [], shares: [] });
 }
 
 export const isDemo = () => store.user?.role === 'demo';
 
-export async function refreshUser(): Promise<User | null> {
-  try {
-    const { user } = await api<{ user: User | null }>('GET', '/me');
-    store.user = user;
-  } catch {
-    store.user = null;
-  }
-  emit('user');
-  return store.user;
+/** La demo no cambia nada; lo compartido conmigo tampoco. */
+export function canEdit(item?: { shared: boolean }): boolean {
+  return !!store.user && !isDemo() && !item?.shared;
 }
 
-export async function loadSongs(force = false): Promise<Song[]> {
-  if (!store.songs || force) {
-    store.songs = (await api<{ songs: Song[] }>('GET', '/songs')).songs;
-    emit('songs');
-  }
-  return store.songs;
-}
+/** Mis canciones: las que puedo poner en un lanzamiento y las que ocupan mi espacio. */
+export const ownSongs = (): Song[] => store.songs.filter((s) => !s.shared);
 
-export async function loadPlaylists(force = false): Promise<Playlist[]> {
-  if (!store.playlists || force) {
-    store.playlists = (await api<{ playlists: Playlist[] }>('GET', '/playlists')).playlists;
-    emit('playlists');
-  }
-  return store.playlists;
-}
+export const songById = (id: string): Song | undefined => store.songs.find((s) => s.id === id);
+export const releaseById = (id: string): Release | undefined => store.releases.find((r) => r.id === id);
 
-export async function loadShares(force = false): Promise<Share[]> {
-  if (!store.shares || force) {
-    store.shares = (await api<{ shares: Share[] }>('GET', '/shares')).shares;
-    emit('shares');
-  }
-  return store.shares;
-}
-
-export function resetStore(): void {
-  store.user = null;
-  store.songs = null;
-  store.playlists = null;
-  store.shares = null;
-  store.releases = null;
-}
-
-export async function loadReleases(force = false): Promise<Release[]> {
-  if (!store.releases || force) {
-    store.releases = (await api<{ releases: Release[] }>('GET', '/releases')).releases;
-    emit('releases');
-  }
-  return store.releases;
-}
-
-export function songById(id: string): Song | undefined {
-  return store.songs?.find((s) => s.id === id);
+export function songsOf(r: Release): Song[] {
+  return r.songIds.map(songById).filter((s): s is Song => !!s);
 }
 
 export function activeVersion(song: Song) {

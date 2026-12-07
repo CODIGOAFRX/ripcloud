@@ -548,7 +548,6 @@ const SONGS = [
   { slug: 'bruma-sobre-el-puerto', title: 'Bruma sobre el puerto', artist: 'Ana Corral', versions: [{ label: 'Original', make: bruma }] },
 ];
 
-const PLAYLIST = { name: 'Para empezar', songs: ['calle-sombra', 'escalera-de-cristal', 'bruma-sobre-el-puerto', 'domingo-lento'] };
 const RELEASES = [
   { title: 'Mareas bajas', kind: 'album', date: '2026-10-17', cover: 'mareas-bajas', songs: ['bruma-sobre-el-puerto', 'domingo-lento', 'zumbido-de-nevera'] },
   { title: 'Singles de invierno', kind: 'singles', date: '2027-01-15', cover: null, songs: ['calle-sombra', 'pulso-404'] },
@@ -566,21 +565,6 @@ const demoId = id();
 const salt = randomBytes(16);
 const hash = pbkdf2Sync('demo', salt, 100_000, 32, 'sha256').toString('hex');
 let used = 0;
-
-// Limpia cualquier siembra anterior.
-const demoSub = `(SELECT id FROM users WHERE username = 'demo')`;
-sql.push(
-  `DELETE FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id IN ${demoSub});`,
-  `DELETE FROM playlists WHERE user_id IN ${demoSub};`,
-  `DELETE FROM release_items WHERE release_id IN (SELECT id FROM releases WHERE user_id IN ${demoSub});`,
-  `DELETE FROM releases WHERE user_id IN ${demoSub};`,
-  `DELETE FROM shares WHERE user_id IN ${demoSub};`,
-  `DELETE FROM versions WHERE user_id IN ${demoSub};`,
-  `DELETE FROM songs WHERE user_id IN ${demoSub};`,
-  `DELETE FROM uploads WHERE user_id IN ${demoSub};`,
-  `DELETE FROM sessions WHERE user_id IN ${demoSub};`,
-  `DELETE FROM users WHERE username = 'demo';`,
-);
 
 /** Sube una portada a R2 y devuelve su clave y tamaño. */
 async function uploadCover(name) {
@@ -633,11 +617,7 @@ SONGS.forEach((song, si) => {
 
 sql.push(...songSql);
 
-const playlistId = id();
-sql.push(`INSERT INTO playlists (id, user_id, name, created_at) VALUES (${[playlistId, demoId, PLAYLIST.name, t0].map(sqlString).join(', ')});`);
-PLAYLIST.songs.forEach((slug, i) => {
-  sql.push(`INSERT INTO playlist_items (playlist_id, song_id, position) VALUES (${[playlistId, songIds.get(slug), i].map(sqlString).join(', ')});`);
-});
+let sharedReleaseId = null;
 for (const [ri, rel] of RELEASES.entries()) {
   const relId = id();
   const cover = rel.cover ? await uploadCover(rel.cover) : null;
@@ -646,20 +626,22 @@ for (const [ri, rel] of RELEASES.entries()) {
       relId, demoId, rel.title, rel.kind, cover?.key ?? null, cover?.size ?? 0, rel.date, t0 + ri * 1000,
     ].map(sqlString).join(', ')});`,
   );
+  sharedReleaseId ??= relId;
   rel.songs.forEach((slug, i) => {
     sql.push(`INSERT INTO release_items (release_id, song_id, position) VALUES (${[relId, songIds.get(slug), i].map(sqlString).join(', ')});`);
   });
 }
 
-// Un enlace público de la playlist, para enseñar cómo suena sin cuenta.
+// Un enlace público del primer lanzamiento, para enseñar cómo suena sin cuenta.
 const shareToken = randomBytes(12).toString('base64url');
-sql.push(`INSERT INTO shares (token, user_id, kind, target_id, created_at) VALUES (${[shareToken, demoId, 'playlist', playlistId, t0].map(sqlString).join(', ')});`);
+sql.push(`INSERT INTO shares (token, user_id, kind, target_id, created_at) VALUES (${[shareToken, demoId, 'release', sharedReleaseId, t0].map(sqlString).join(', ')});`);
 
-sql.splice(
-  10,
-  0,
-  `INSERT INTO users (id, username, pass_hash, pass_salt, role, quota_bytes, used_bytes, created_at) VALUES (${[
-    demoId, 'demo', hash, salt.toString('hex'), 'demo', 104857600, used, t0,
+// Primero se borra la demo anterior (las claves foráneas se llevan todo lo suyo) y se crea el usuario,
+// que ya sabe cuánto ocupa; después, su contenido.
+sql.unshift(
+  `DELETE FROM users WHERE username = 'demo';`,
+  `INSERT INTO users (id, username, pass_hash, pass_salt, role, used_bytes, created_at) VALUES (${[
+    demoId, 'demo', hash, salt.toString('hex'), 'demo', used, t0,
   ].map(sqlString).join(', ')});`,
 );
 const sqlFile = join(OUT, 'seed.sql');
@@ -667,4 +649,4 @@ writeFileSync(sqlFile, sql.join('\n') + '\n');
 wrangler(['d1', 'execute', 'ripcloud-db', WHERE, '--file', sqlFile, '--yes'], { capture: true });
 
 console.log(`\nListo: usuario «demo» (contraseña «demo»), ${SONGS.length} canciones, ${(used / 1024 / 1024).toFixed(1)} MB.`);
-console.log(`Enlace público de la playlist: #/s/${shareToken}`);
+console.log(`Enlace público de «${RELEASES[0].title}»: #/s/${shareToken}`);

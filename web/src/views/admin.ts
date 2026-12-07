@@ -59,7 +59,7 @@ export function renderAdmin(root: HTMLElement): Dispose {
           return h(
             'tr',
             {},
-            h('td', {}, h('span', { style: 'font-weight:600' }, u.username), ' ', u.role !== 'user' ? h('span', { class: 'badge' }, u.role === 'admin' ? 'admin' : 'demo') : null, h('div', { class: 'card-sub' }, `desde el ${date(u.createdAt)}`)),
+            h('td', {}, h('span', { class: 'strong' }, u.username), ' ', u.role !== 'user' ? h('span', { class: 'badge' }, u.role === 'admin' ? 'admin' : 'demo') : null, h('div', { class: 'card-sub' }, `desde el ${date(u.createdAt)}`)),
             h('td', { class: 'hide-sm' }, u.songs),
             h('td', {}, bytes(u.usedBytes)),
             h('td', {}, h('div', { class: 'quota-edit' }, select, apply)),
@@ -70,7 +70,7 @@ export function renderAdmin(root: HTMLElement): Dispose {
                 ? null
                 : iconButton('trash', `Borrar la cuenta ${u.username}`, {
                     onclick: async () => {
-                      const ok = await confirmDialog({ title: `¿Borrar la cuenta «${u.username}»?`, body: `Se borrarán sus ${u.songs} canciones, playlists, lanzamientos y enlaces. No se puede deshacer.`, confirm: 'Borrar cuenta', danger: true });
+                      const ok = await confirmDialog({ title: `¿Borrar la cuenta «${u.username}»?`, body: `Se borrarán sus ${u.songs} canciones, lanzamientos y enlaces. No se puede deshacer.`, confirm: 'Borrar cuenta', danger: true });
                       if (!ok) return;
                       try {
                         await api('DELETE', `/admin/users/${u.id}`);
@@ -101,7 +101,7 @@ export function renderAdmin(root: HTMLElement): Dispose {
         error.textContent = '';
         await busy(create, async () => {
           try {
-            await api('POST', '/admin/users', { username: username.value.trim().toLowerCase(), password: password.value, unlimited: unlimited.checked });
+            await api('POST', '/admin/users', { username: username.value.trim(), password: password.value, unlimited: unlimited.checked });
             toast(`Cuenta ${username.value} creada.`);
             form.reset();
             await load();
@@ -122,7 +122,7 @@ export function renderAdmin(root: HTMLElement): Dispose {
       'div',
       { class: 'view' },
       viewHead('Administración', 'Crea cuentas para tus amigos y ajusta su espacio.'),
-      h('section', { class: 'section', style: 'margin-top:0' }, h('h2', { class: 'section-title' }, 'Nueva cuenta'), form, error),
+      h('section', { class: 'section section--first' }, h('h2', { class: 'section-title' }, 'Nueva cuenta'), form, error),
       h('section', { class: 'section' }, h('h2', { class: 'section-title' }, 'Cuentas'), tableBox),
     ),
   );

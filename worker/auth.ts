@@ -1,5 +1,6 @@
-import { DEFAULT_QUOTA_BYTES, SESSION_DAYS, type Env, type UserRow } from './env';
-import { HttpError, json, newId, now, readJson, type Ctx } from './http';
+import { BASE, DEFAULT_QUOTA_BYTES } from '../shared/contract';
+import { SESSION_DAYS, type Env, type UserRow } from './env';
+import { HttpError, json, newId, randomToken, readJson, type Ctx } from './http';
 
 const ITERATIONS = 100_000; // máximo que admite PBKDF2 en Workers
 const COOKIE = 'rc_session';
@@ -8,7 +9,7 @@ const RATE_LIMIT_PER_MINUTE = 10;
 
 const enc = new TextEncoder();
 
-export function toHex(buf: ArrayBuffer | Uint8Array): string {
+function toHex(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -30,7 +31,6 @@ export async function hashPassword(password: string, saltHex?: string): Promise<
   return { hash: toHex(bits), salt: toHex(salt) };
 }
 
-/** Comparación en tiempo constante (no se corta en el primer byte distinto). */
 export function safeEqual(a: string, b: string): boolean {
   const x = enc.encode(a);
   const y = enc.encode(b);
@@ -45,7 +45,7 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 function cookieHeader(url: URL, value: string, maxAge: number): string {
-  const parts = [`${COOKIE}=${value}`, 'Path=/proyecto/ripcloud', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+  const parts = [`${COOKIE}=${value}`, `Path=${BASE}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
   // En producción siempre es HTTPS; en local (http://localhost) la cookie Secure no viajaría con curl.
   if (url.protocol === 'https:') parts.push('Secure');
   return parts.join('; ');
@@ -70,20 +70,19 @@ export async function loadSessionUser(request: Request, env: Env): Promise<UserR
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ?`,
   )
-    .bind(tokenHash, now())
+    .bind(tokenHash, Date.now())
     .first<UserRow>();
 }
 
 async function createSession(env: Env, url: URL, userId: string): Promise<string> {
-  const raw = crypto.getRandomValues(new Uint8Array(32));
-  const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const token = randomToken(32);
   const maxAge = SESSION_DAYS * 24 * 3600;
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()),
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()),
     env.DB.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').bind(
       await sha256Hex(token),
       userId,
-      now() + maxAge * 1000,
+      Date.now() + maxAge * 1000,
     ),
   ]);
   return cookieHeader(url, token, maxAge);
@@ -93,9 +92,8 @@ function clientIp(request: Request): string {
   return request.headers.get('cf-connecting-ip') ?? 'local';
 }
 
-/** Cuenta un intento y lanza 429 si la IP supera el límite en el minuto actual. */
 async function rateLimit(env: Env, request: Request): Promise<void> {
-  const bucket = Math.floor(now() / 60_000);
+  const bucket = Math.floor(Date.now() / 60_000);
   const row = await env.DB.prepare(
     `INSERT INTO rate_limits (ip, bucket, count) VALUES (?, ?, 1)
      ON CONFLICT (ip, bucket) DO UPDATE SET count = count + 1
@@ -121,8 +119,12 @@ export function publicUser(user: UserRow) {
   };
 }
 
+export function normalizeUsername(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
 export function validateCredentials(body: { username?: unknown; password?: unknown }): { username: string; password: string } {
-  const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+  const username = normalizeUsername(body.username);
   const password = typeof body.password === 'string' ? body.password : '';
   if (!USERNAME_RE.test(username)) {
     throw new HttpError(400, 'El usuario debe tener entre 3 y 32 caracteres: letras minúsculas, números, punto, guion o guion bajo.');
@@ -147,7 +149,7 @@ export async function createUser(
     role: opts.role ?? 'user',
     quota_bytes: opts.quotaBytes === undefined ? DEFAULT_QUOTA_BYTES : opts.quotaBytes,
     used_bytes: 0,
-    created_at: now(),
+    created_at: Date.now(),
   };
   await env.DB.prepare(
     'INSERT INTO users (id, username, pass_hash, pass_salt, role, quota_bytes, used_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
@@ -168,7 +170,7 @@ export async function register(ctx: Ctx): Promise<Response> {
 export async function login(ctx: Ctx): Promise<Response> {
   await rateLimit(ctx.env, ctx.request);
   const body = await readJson<{ username?: unknown; password?: unknown }>(ctx.request);
-  const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+  const username = normalizeUsername(body.username);
   const password = typeof body.password === 'string' ? body.password : '';
   const row = await ctx.env.DB.prepare(
     'SELECT id, username, role, quota_bytes, used_bytes, created_at, pass_hash, pass_salt FROM users WHERE username = ?',
@@ -191,9 +193,4 @@ export async function logout(ctx: Ctx): Promise<Response> {
     await ctx.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
   }
   return json({ ok: true }, 200, { 'set-cookie': cookieHeader(ctx.url, '', 0) });
-}
-
-export async function me(ctx: Ctx): Promise<Response> {
-  // Sin sesión no es un error: la app pregunta al arrancar y decide si muestra el acceso.
-  return json({ user: ctx.user ? publicUser(ctx.user) : null });
 }

@@ -1,7 +1,8 @@
+import type { AdminUser } from '../shared/contract';
 import { createUser, publicUser, validateCredentials } from './auth';
 import type { UserRow } from './env';
 import { HttpError, json, readJson, requireAdmin, type Ctx } from './http';
-import { removeVersions, type VersionRow } from './library';
+import { deleteObjects } from './storage';
 
 export async function adminListUsers(ctx: Ctx): Promise<Response> {
   requireAdmin(ctx);
@@ -10,7 +11,8 @@ export async function adminListUsers(ctx: Ctx): Promise<Response> {
             (SELECT COUNT(*) FROM songs s WHERE s.user_id = u.id) AS songs
        FROM users u ORDER BY u.created_at ASC`,
   ).all<UserRow & { songs: number }>();
-  return json({ users: results.map((u) => ({ ...publicUser(u), songs: u.songs, createdAt: u.created_at })) });
+  const users: AdminUser[] = results.map((u) => ({ ...publicUser(u), songs: u.songs, createdAt: u.created_at }));
+  return json({ users });
 }
 
 export async function adminCreateUser(ctx: Ctx): Promise<Response> {
@@ -43,7 +45,13 @@ export async function adminDeleteUser(ctx: Ctx): Promise<Response> {
   const target = await ctx.env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(id).first<{ role: string }>();
   if (!target) throw new HttpError(404, 'Ese usuario no existe.');
   if (target.role === 'demo') throw new HttpError(403, 'La cuenta demo está protegida: no se puede borrar.');
-  const { results: versions } = await ctx.env.DB.prepare('SELECT * FROM versions WHERE user_id = ?').bind(id).all<VersionRow>();
+  const { results: objects } = await ctx.env.DB.prepare(
+    `SELECT r2_key AS k FROM versions WHERE user_id = ?
+     UNION ALL SELECT cover_key FROM songs WHERE user_id = ? AND cover_key IS NOT NULL
+     UNION ALL SELECT cover_key FROM releases WHERE user_id = ? AND cover_key IS NOT NULL`,
+  )
+    .bind(id, id, id)
+    .all<{ k: string }>();
   const { results: uploads } = await ctx.env.DB.prepare('SELECT r2_key, r2_upload_id FROM uploads WHERE user_id = ?')
     .bind(id)
     .all<{ r2_key: string; r2_upload_id: string }>();
@@ -54,25 +62,8 @@ export async function adminDeleteUser(ctx: Ctx): Promise<Response> {
       /* ya no existe */
     }
   }
-  await removeVersions(ctx.env, id, versions);
-  const { results: covers } = await ctx.env.DB.prepare(
-    'SELECT cover_key FROM songs WHERE user_id = ? AND cover_key IS NOT NULL UNION ALL SELECT cover_key FROM releases WHERE user_id = ? AND cover_key IS NOT NULL',
-  )
-    .bind(id, id)
-    .all<{ cover_key: string }>();
-  for (let i = 0; i < covers.length; i += 1000) await ctx.env.AUDIO.delete(covers.slice(i, i + 1000).map((c) => c.cover_key));
-  await ctx.env.DB.batch([
-    ctx.env.DB.prepare('DELETE FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id = ?)').bind(id),
-    ctx.env.DB.prepare('DELETE FROM playlists WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM release_members WHERE user_id = ? OR release_id IN (SELECT id FROM releases WHERE user_id = ?)').bind(id, id),
-    ctx.env.DB.prepare('DELETE FROM release_items WHERE release_id IN (SELECT id FROM releases WHERE user_id = ?)').bind(id),
-    ctx.env.DB.prepare('DELETE FROM releases WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM shares WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM versions WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM songs WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM uploads WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
-    ctx.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id),
-  ]);
+  await deleteObjects(ctx.env, objects.map((o) => o.k));
+  // Canciones, versiones, lanzamientos, enlaces, sesiones y subidas caen por las claves foráneas.
+  await ctx.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
   return json({ ok: true });
 }

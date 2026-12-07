@@ -1,11 +1,11 @@
-import { api, errorMessage, type User } from '../api';
+import { api, errorMessage } from '../api';
 import { h } from '../dom';
-import { store } from '../store';
+import { syncLibrary } from '../store';
 import { WaveScrubber } from '../waveform';
 import { busy } from './common';
 
-/** Acceso y registro. `onDone` recibe el usuario ya autenticado. */
-export function renderAuth(root: HTMLElement, onDone: (u: User) => void, initial: 'login' | 'register' = 'login'): void {
+/** Acceso y registro. `onDone` se llama con la biblioteca de la sesión ya cargada. */
+export function renderAuth(root: HTMLElement, onDone: () => void, initial: 'login' | 'register' = 'login'): void {
   let mode: 'login' | 'register' = 'login';
   const error = h('p', { class: 'form-error', role: 'alert', id: 'auth-error' });
   const user = h('input', {
@@ -48,9 +48,9 @@ export function renderAuth(root: HTMLElement, onDone: (u: User) => void, initial
   tabReg.onclick = () => setMode('register');
 
   const finish = async (path: string, body: unknown) => {
-    const { user: u } = await api<{ user: User }>('POST', path, body);
-    store.user = u;
-    onDone(u);
+    await api('POST', path, body);
+    await syncLibrary();
+    onDone();
   };
 
   const form = h(
@@ -62,7 +62,7 @@ export function renderAuth(root: HTMLElement, onDone: (u: User) => void, initial
       onsubmit: async (e: Event) => {
         e.preventDefault();
         error.textContent = '';
-        const username = user.value.trim().toLowerCase();
+        const username = user.value.trim();
         if (!username || !pass.value) {
           error.textContent = 'Escribe tu usuario y tu contraseña.';
           (username ? pass : user).focus();
@@ -106,7 +106,6 @@ export function renderAuth(root: HTMLElement, onDone: (u: User) => void, initial
     h('p', { class: 'auth-note' }, 'La demo es de solo lectura: escucha, cambia de versión y curiosea. Las cuentas nuevas tienen 100 MB.'),
   );
 
-  // La firma visual: una onda decorativa que no es interactiva aquí.
   const wave = new WaveScrubber({ label: '', onSeek: () => {} });
   wave.el.removeAttribute('role');
   wave.el.removeAttribute('tabindex');
@@ -126,7 +125,7 @@ export function renderAuth(root: HTMLElement, onDone: (u: User) => void, initial
       h(
         'section',
         { class: 'auth-brand' },
-        h('h1', { class: 'wordmark' }, 'RIPCLOUD'),
+        h('h1', { class: 'wordmark', translate: 'no' }, 'RIPCLOUD'),
         h('p', { class: 'auth-lede' }, 'Tu música en tu nube. Súbela una vez y escúchala en streaming desde el móvil o el ordenador, sin ocupar espacio.'),
         h('div', { class: 'auth-wave' }, wave.el),
       ),
