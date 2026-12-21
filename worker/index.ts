@@ -1,4 +1,4 @@
-import { API, BASE } from '../shared/contract';
+import { API, BASE, parseSharePath } from '../shared/contract';
 import { adminCreateUser, adminDeleteUser, adminListUsers, adminPatchUser } from './admin';
 import { loadSessionUser, login, logout, register } from './auth';
 import { deleteReleaseCover, deleteSongCover, getCover, putReleaseCover, putSongCover } from './covers';
@@ -6,7 +6,7 @@ import type { Env } from './env';
 import { HttpError, json, Router, type Ctx } from './http';
 import { deleteSong, deleteVersion, getLibrary, patchSong, patchVersion } from './library';
 import { addMember, createRelease, deleteRelease, listMembers, patchRelease, putReleaseItems, removeMember } from './releases';
-import { createShare, deleteShare, publicCover, publicShare, publicStream } from './shares';
+import { createShare, deleteShare, publicCover, publicShare, publicStream, renderSharePage } from './shares';
 import { streamVersion } from './stream';
 import { abortUpload, completeUpload, startUpload, uploadPart } from './uploads';
 
@@ -43,6 +43,7 @@ const router = new Router()
   .on('GET', '/public/:token/stream/:versionId', publicStream)
   .on('HEAD', '/public/:token/stream/:versionId', publicStream)
   .on('GET', '/public/:token/covers/:user/:file', publicCover)
+  .on('HEAD', '/public/:token/covers/:user/:file', publicCover)
   .on('GET', '/admin/users', adminListUsers)
   .on('POST', '/admin/users', adminCreateUser)
   .on('PATCH', '/admin/users/:id', adminPatchUser)
@@ -85,6 +86,10 @@ export default {
         console.error(err);
         return json({ error: 'Algo ha fallado en el servidor. Vuelve a intentarlo en un momento.' }, 500);
       }
+    }
+    const shareToken = parseSharePath(url.pathname);
+    if (shareToken && (request.method === 'GET' || request.method === 'HEAD')) {
+      return renderSharePage(request, env, url, shareToken);
     }
     // Fuera del prefijo no hay nada: en workers.dev o en local se redirige a la app.
     if (!url.pathname.startsWith(BASE)) {

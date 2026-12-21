@@ -1,7 +1,7 @@
 import '@fontsource-variable/hanken-grotesk';
 import './styles.css';
 
-import { BASE, setUnauthorizedHandler } from './api';
+import { BASE, parseSharePath, setUnauthorizedHandler } from './api';
 import { demoUploadNotice } from './actions';
 import { $, append, clear, h, icon } from './dom';
 import type { IconName } from './icons';
@@ -25,6 +25,7 @@ const app = $('#app');
 const main = $('#main');
 let dispose: Dispose = () => {};
 let firstRoute = true;
+let lastPath = location.pathname;
 
 interface NavItem {
   href: string;
@@ -97,15 +98,29 @@ function markNav(hash: string): void {
 }
 
 function route(): void {
-  navigate(location.hash || '#/biblioteca', renderRoute);
+  const key = !location.hash && parseSharePath(location.pathname) ? location.pathname : location.hash || '#/biblioteca';
+  navigate(key, renderRoute);
 }
 
 function renderRoute(): void {
   dispose();
   dispose = () => {};
+  lastPath = location.pathname;
+  const pathToken = !location.hash ? parseSharePath(location.pathname) : null;
+  document.getElementById('menu')?.hidePopover?.();
+
+  if (pathToken) {
+    app.dataset.state = 'public';
+    dispose = renderPublic(main, pathToken);
+    afterRoute('Enlace compartido');
+    return;
+  }
+  if (location.pathname !== `${BASE}/` && location.pathname !== BASE) {
+    history.replaceState(null, '', `${BASE}/${location.hash || '#/biblioteca'}`);
+    lastPath = location.pathname;
+  }
   const hash = location.hash || '#/biblioteca';
   const [, section = '', id = ''] = hash.split('/');
-  document.getElementById('menu')?.hidePopover?.();
 
   if (section === 's' && id) {
     app.dataset.state = 'public';
@@ -246,6 +261,9 @@ onLibrary(() => {
 });
 mountPlayer();
 window.addEventListener('hashchange', route);
+window.addEventListener('popstate', () => {
+  if (location.pathname !== lastPath) route();
+});
 attachSwipeBack(main, (hash) => (hash.startsWith('#/cancion') ? '#/biblioteca' : '#/lanzamientos'));
 
 /**

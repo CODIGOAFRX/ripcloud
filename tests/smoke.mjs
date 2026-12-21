@@ -151,6 +151,108 @@ async function main() {
   await pub.arrayBuffer();
   check('stream público sin cookie', pub.status === 206 || pub.status === 200, `HTTP ${pub.status}`);
 
+  // ── Enlaces legibles con metadatos Open Graph / Twitter Card ──
+  const metaContent = (html, attr, key) => {
+    const m = html.match(new RegExp(`<meta\\s+[^>]*${attr}="${key}"[^>]*content="([^"]*)"`, 'i'));
+    return m ? m[1] : null;
+  };
+  const songShareRes = await fetch(`${BASE}/s/humo/${token}`);
+  const songShareHtml = await songShareRes.text();
+  const songOgUrl = metaContent(songShareHtml, 'property', 'og:url');
+  const songOgDesc = metaContent(songShareHtml, 'property', 'og:description');
+  check(
+    'página compartida canción → 200 HTML con metadatos OG',
+    songShareRes.status === 200 &&
+      (songShareRes.headers.get('content-type') ?? '').includes('text/html') &&
+      songShareHtml.includes('<title>Humo — Tester · RIPCLOUD</title>') &&
+      metaContent(songShareHtml, 'property', 'og:title') === 'Humo — Tester · RIPCLOUD' &&
+      metaContent(songShareHtml, 'property', 'og:type') === 'music.song' &&
+      !!songOgDesc && songOgDesc.includes('Canción') && songOgDesc.includes(username) &&
+      !!songOgUrl && songOgUrl.endsWith(`/s/humo/${token}`) &&
+      !!metaContent(songShareHtml, 'property', 'og:image') &&
+      metaContent(songShareHtml, 'name', 'twitter:card') === 'summary',
+    `HTTP ${songShareRes.status} og:url=${songOgUrl} og:desc=${songOgDesc}`,
+  );
+  const songShareHead = await fetch(`${BASE}/s/humo/${token}`, { method: 'HEAD' });
+  const songShareHeadBody = await songShareHead.text();
+  check(
+    'HEAD página compartida canción → 200 sin cuerpo',
+    songShareHead.status === 200 &&
+      (songShareHead.headers.get('content-type') ?? '').includes('text/html') &&
+      songShareHeadBody === '',
+    `HTTP ${songShareHead.status} len=${songShareHeadBody.length}`,
+  );
+  const staleSlugRes = await fetch(`${BASE}/s/titulo-antiguo/${token}`);
+  const staleSlugHtml = await staleSlugRes.text();
+  const staleOgUrl = metaContent(staleSlugHtml, 'property', 'og:url');
+  check(
+    'slug antiguo sigue abriendo y canonical apunta al actual',
+    staleSlugRes.status === 200 && !!staleOgUrl && staleOgUrl.endsWith(`/s/humo/${token}`),
+    `HTTP ${staleSlugRes.status} og:url=${staleOgUrl}`,
+  );
+  const tokenOnlyRes = await fetch(`${BASE}/s/${token}`);
+  const tokenOnlyHtml = await tokenOnlyRes.text();
+  check(
+    'ruta corta /s/<token> sirve mismos metadatos',
+    tokenOnlyRes.status === 200 && tokenOnlyHtml.includes('<title>Humo — Tester · RIPCLOUD</title>'),
+    `HTTP ${tokenOnlyRes.status}`,
+  );
+  const missingShareRes = await fetch(`${BASE}/s/no-existe/token-que-no-existe`);
+  const missingShareHtml = await missingShareRes.text();
+  check(
+    'enlace inexistente → 404 con noindex',
+    missingShareRes.status === 404 &&
+      metaContent(missingShareHtml, 'name', 'robots') === 'noindex' &&
+      missingShareHtml.includes('Enlace no disponible'),
+    `HTTP ${missingShareRes.status}`,
+  );
+
+  // Enlace público de lanzamiento con portada
+  r = await api('POST', '/shares', { json: { kind: 'release', targetId: releaseId } });
+  const relToken = r.data?.token;
+  check('compartir lanzamiento', (r.status === 201 || r.status === 200) && relToken, `HTTP ${r.status} ${JSON.stringify(r.data)}`);
+  const relShareRes = await fetch(`${BASE}/s/album-de-humo/${relToken}`);
+  const relShareHtml = await relShareRes.text();
+  const relOgImage = metaContent(relShareHtml, 'property', 'og:image');
+  check(
+    'página compartida lanzamiento → music.album y portada pública',
+    relShareRes.status === 200 &&
+      metaContent(relShareHtml, 'property', 'og:type') === 'music.album' &&
+      (metaContent(relShareHtml, 'property', 'og:title') ?? '').includes('Álbum de humo') &&
+      !!relOgImage && relOgImage.includes(`/api/public/${relToken}/covers/`),
+    `HTTP ${relShareRes.status} og:image=${relOgImage}`,
+  );
+  if (relOgImage) {
+    // wrangler dev reescribe request.url al dominio de `routes`; probamos la ruta contra BASE.
+    const localImgUrl = `${new URL(BASE).origin}${new URL(relOgImage).pathname}`;
+    const imgHead = await fetch(localImgUrl, { method: 'HEAD' });
+    const imgGet = await fetch(localImgUrl);
+    await imgGet.arrayBuffer();
+    check(
+      'portada pública responde 200 a HEAD y GET con cache-control public',
+      imgHead.status === 200 &&
+        (imgHead.headers.get('cache-control') ?? '').includes('public') &&
+        imgGet.status === 200 &&
+        (imgGet.headers.get('cache-control') ?? '').includes('public'),
+      `HEAD ${imgHead.status} (${imgHead.headers.get('cache-control')}) GET ${imgGet.status} (${imgGet.headers.get('cache-control')})`,
+    );
+  }
+
+  // Escapado HTML en metadatos
+  await api('PATCH', `/songs/${songId}`, { json: { title: 'Humo <&> "test"' } });
+  const escRes = await fetch(`${BASE}/s/humo-test/${token}`);
+  const escHtml = await escRes.text();
+  const escOgTitle = metaContent(escHtml, 'property', 'og:title');
+  check(
+    'metadatos OG escapan caracteres HTML',
+    escRes.status === 200 &&
+      escHtml.includes('&lt;&amp;&gt; &quot;test&quot;') &&
+      !escHtml.includes('<title>Humo <&>') &&
+      escOgTitle === 'Humo &lt;&amp;&gt; &quot;test&quot; — Tester · RIPCLOUD',
+    `HTTP ${escRes.status} og:title=${escOgTitle}`,
+  );
+  await api('PATCH', `/songs/${songId}`, { json: { title: 'Humo' } });
+
   const demo = client();
   r = await demo('POST', '/auth/login', { json: { username: 'demo', password: 'demo' } });
   check('login demo', r.status === 200, `HTTP ${r.status}`);

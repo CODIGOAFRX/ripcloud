@@ -4,13 +4,13 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-23",
   "workers_dev": true,
-  // La interfaz compilada vive en dist/proyecto/ripcloud/; el Worker solo atiende /api.
+  // La interfaz compilada vive en dist/proyecto/ripcloud/; el Worker atiende /api y los enlaces públicos /s/* (metadatos Open Graph).
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none",
-    "run_worker_first": ["/proyecto/ripcloud/api/*"]
+    "run_worker_first": ["/proyecto/ripcloud/api/*", "/proyecto/ripcloud/s/*"]
   },
   "d1_databases": [
     {

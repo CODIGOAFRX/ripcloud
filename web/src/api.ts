@@ -1,9 +1,9 @@
 // Cliente de la API: JSON, errores en español y aviso de sesión caducada.
 
-import { API, BASE } from '../../shared/contract';
+import { API, BASE, parseSharePath, sharePath } from '../../shared/contract';
 
 export type * from '../../shared/contract';
-export { API, BASE };
+export { API, BASE, parseSharePath, sharePath };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -52,7 +52,7 @@ export function errorMessage(err: unknown): string {
 export const streamUrl = (versionId: string) => `${API}/versions/${encodeURIComponent(versionId)}/stream`;
 export const publicStreamUrl = (token: string, versionId: string) =>
   `${API}/public/${encodeURIComponent(token)}/stream/${encodeURIComponent(versionId)}`;
-export const shareUrl = (token: string) => `${location.origin}${BASE}/#/s/${token}`;
+export const shareUrl = (token: string, name?: string) => `${location.origin}${sharePath(token, name)}`;
 
 export function coverUrl(ref: string, token?: string): string {
   return token ? `${API}/public/${encodeURIComponent(token)}/covers/${ref}` : `${API}/covers/${ref}`;

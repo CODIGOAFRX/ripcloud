@@ -25,7 +25,7 @@ export function renderPublic(root: HTMLElement, token: string): Dispose {
       const label = data.releaseKind ? KIND_LABEL[data.releaseKind] : 'Canción';
       const list = songList(data.songs, { source: `Compartido por ${data.owner}`, token });
       disposeList = list.dispose;
-      document.title = `${data.name} · RIPCLOUD`;
+      document.title = data.kind === 'song' && data.songs[0]?.artist ? `${data.name} — ${data.songs[0].artist} · RIPCLOUD` : `${data.name} · RIPCLOUD`;
       const info = h(
         'div',
         {},

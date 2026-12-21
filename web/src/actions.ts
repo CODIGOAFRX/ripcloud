@@ -62,8 +62,13 @@ export function demoUploadNotice(): void {
   );
 }
 
-async function copyLink(token: string): Promise<void> {
-  const url = shareUrl(token);
+function shareTargetName(kind: ShareKind, targetId: string, fallback = ''): string {
+  if (kind === 'song') return store.songs.find((s) => s.id === targetId)?.title ?? fallback;
+  return store.releases.find((r) => r.id === targetId)?.title ?? fallback;
+}
+
+async function copyLink(token: string, name?: string): Promise<void> {
+  const url = shareUrl(token, name);
   if (await copyText(url)) toast('Enlace copiado. Quien lo abra podrá escucharlo sin cuenta.');
   else toast(`Enlace: ${url}`);
 }
@@ -75,7 +80,8 @@ async function copyLink(token: string): Promise<void> {
 export function publicLinkItems(kind: ShareKind, targetId: string): MenuItem[] {
   const existing = store.shares.find((s) => s.kind === kind && s.targetId === targetId);
   if (existing) {
-    const copy: MenuItem = { label: 'Copiar enlace público', icon: 'link', action: () => void copyLink(existing.token) };
+    const name = shareTargetName(kind, targetId, existing.name);
+    const copy: MenuItem = { label: 'Copiar enlace público', icon: 'link', action: () => void copyLink(existing.token, name) };
     if (!canEdit()) return [copy];
     return [
       copy,
@@ -90,7 +96,7 @@ export function publicLinkItems(kind: ShareKind, targetId: string): MenuItem[] {
       action: () =>
         void act(async () => {
           const { token } = await api<{ token: string }>('POST', '/shares', { kind, targetId });
-          await copyLink(token);
+          await copyLink(token, shareTargetName(kind, targetId));
         }),
     },
   ];

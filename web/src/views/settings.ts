@@ -29,7 +29,7 @@ export function renderSettings(root: HTMLElement): Dispose {
             'li',
             { class: 'card-row card-row--stack' },
             h('div', { class: 'card-text' }, h('span', { class: 'card-title' }, s.name || 'Sin nombre'), h('span', { class: 'card-sub' }, `${KIND[s.kind]} · desde el ${date(s.createdAt)}`)),
-            shareBox(shareUrl(s.token), canEdit() ? () => void act(() => api('DELETE', `/shares/${s.token}`), 'Enlace retirado: ya no se puede abrir.') : undefined),
+            shareBox(shareUrl(s.token, s.name), canEdit() ? () => void act(() => api('DELETE', `/shares/${s.token}`), 'Enlace retirado: ya no se puede abrir.') : undefined),
           ),
         ),
       ),

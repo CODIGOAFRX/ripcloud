@@ -649,4 +649,5 @@ writeFileSync(sqlFile, sql.join('\n') + '\n');
 wrangler(['d1', 'execute', 'ripcloud-db', WHERE, '--file', sqlFile, '--yes'], { capture: true });
 
 console.log(`\nListo: usuario «demo» (contraseña «demo»), ${SONGS.length} canciones, ${(used / 1024 / 1024).toFixed(1)} MB.`);
-console.log(`Enlace público de «${RELEASES[0].title}»: #/s/${shareToken}`);
+const releaseSlug = RELEASES[0].title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '');
+console.log(`Enlace público de «${RELEASES[0].title}»: /proyecto/ripcloud/s/${releaseSlug ? `${releaseSlug}/` : ''}${shareToken}`);

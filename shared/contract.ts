@@ -28,6 +28,43 @@ export function extensionOf(filename: string): string {
   return i >= 0 ? filename.slice(i + 1).toLowerCase() : '';
 }
 
+/** Convierte un título en un slug seguro para la URL (sin tildes, minúsculas, máx. 64 caracteres). */
+export function slugify(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/, '');
+}
+
+/** Ruta relativa de un enlace público: incluye el nombre legible antes del token. */
+export function sharePath(token: string, name?: string): string {
+  const slug = name ? slugify(name) : '';
+  const safeToken = encodeURIComponent(token);
+  return slug ? `${BASE}/s/${slug}/${safeToken}` : `${BASE}/s/${safeToken}`;
+}
+
+/** Extrae el token de `/proyecto/ripcloud/s/<token>` o `/proyecto/ripcloud/s/<slug>/<token>`. */
+export function parseSharePath(pathname: string): string | null {
+  const prefix = `${BASE}/s/`;
+  if (!pathname.startsWith(prefix)) return null;
+  const parts = pathname
+    .slice(prefix.length)
+    .replace(/\/+$/, '')
+    .split('/')
+    .filter(Boolean);
+  if (parts.length !== 1 && parts.length !== 2) return null;
+  const raw = parts.length === 1 ? parts[0] : parts[1];
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 export const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 export type Role = 'user' | 'admin' | 'demo';

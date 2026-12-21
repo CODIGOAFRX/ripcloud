@@ -59,19 +59,23 @@ export const deleteSongCover = async (ctx: Ctx) => removeCover(ctx, 'songs', awa
 export const putReleaseCover = async (ctx: Ctx) => replaceCover(ctx, 'releases', await ownRelease(ctx));
 export const deleteReleaseCover = async (ctx: Ctx) => removeCover(ctx, 'releases', await ownRelease(ctx));
 
-export async function serveCover(env: Env, key: string): Promise<Response> {
-  const obj = await env.AUDIO.get(key);
+export async function serveCover(
+  env: Env,
+  key: string,
+  opts: { isPublic?: boolean; head?: boolean } = {},
+): Promise<Response> {
+  const obj = opts.head ? await env.AUDIO.head(key) : await env.AUDIO.get(key);
   if (!obj) throw new HttpError(404, 'Esa portada ya no existe.');
-  return new Response(obj.body, {
-    headers: {
-      'content-type': obj.httpMetadata?.contentType ?? 'image/webp',
-      'content-length': String(obj.size),
-      // La clave es única por imagen: al cambiar la portada cambia la URL.
-      'cache-control': 'private, max-age=31536000, immutable',
-      etag: obj.httpEtag,
-      'x-content-type-options': 'nosniff',
-    },
-  });
+  const headers: HeadersInit = {
+    'content-type': obj.httpMetadata?.contentType ?? 'image/webp',
+    'content-length': String(obj.size),
+    // La clave es única por imagen: al cambiar la portada cambia la URL.
+    'cache-control': `${opts.isPublic ? 'public' : 'private'}, max-age=31536000, immutable`,
+    etag: obj.httpEtag,
+    'x-content-type-options': 'nosniff',
+  };
+  if (opts.head) return new Response(null, { headers });
+  return new Response((obj as R2ObjectBody).body, { headers });
 }
 
 export async function getCover(ctx: Ctx): Promise<Response> {
