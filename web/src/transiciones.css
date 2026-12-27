@@ -1,0 +1,195 @@
+/* Movimiento con las recetas de transitions.dev (Jakub Antalik). Los valores van literales; sólo cambian los selectores por los de esta web.
+   Primero la escala común, luego cada receta y al final lo que las une a esta interfaz. */
+
+:root {
+  /* ── Motion tokens — shared scale ──────────────────────────────
+     Reference these with var(--…) anywhere in your project. The
+     transitions below ship literal values so each snippet works on
+     its own; `transitions refine` maps hardcoded values back to
+     these tokens. */
+  /* Durations */
+  --duration-stagger: 40ms;  /* per-item stagger offset */
+  --duration-micro: 80ms;  /* tooltip/path delay, shake segment, large stagger */
+  --duration-quick: 150ms;  /* modal/dropdown close, text swap, tooltip appear */
+  --duration-fast: 250ms;  /* icon swap, dropdown/modal open, tabs sliding, page slide */
+  --duration-medium: 350ms;  /* panel close, toast close */
+  --duration-slow: 400ms;  /* panel open, skeleton content reveal, input clear */
+  --duration-very-slow: 500ms;  /* emphasis moments, badge appear, text reveal, success check */
+  /* Easings */
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);  /* modal/dropdown/panel open + close, page slide, resize, position change */
+  --ease-in-out: ease-in-out;  /* icon swap, text swap, text reveal, skeleton reveal */
+  --ease-out: ease-out;  /* tooltip open / close */
+  --ease-linear: linear;  /* shimmer, skeleton pulse, spinner */
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);  /* badge pop open */
+  --ease-bounce-strong: cubic-bezier(0.34, 3.85, 0.64, 1);  /* bouncy hover-out (avatar return) */
+  /* Distances */
+  --distance-micro: 4px;  /* text swap */
+  --distance-small: 6px;  /* error shake (small segment) */
+  --distance-base: 8px;  /* badge diagonal reveal, page slide, error shake (large segment) */
+  --distance-medium: 12px;  /* text reveal */
+  --distance-large: 30px;  /* check badge appear */
+  /* Scales */
+  --scale-large: 0.96;  /* modal open / close */
+  --scale-medium: 0.97;  /* dropdown open */
+  --scale-small: 0.98;  /* tooltip open */
+  --scale-tiny: 0.99;  /* dropdown close */
+  /* Blur */
+  --blur-small: 2px;  /* panel reveal, icon swap, text swap, skeleton reveal, number pop-in */
+  --blur-medium: 3px;  /* page slide, text reveal */
+  --blur-large: 8px;  /* success check open */
+}
+
+/* ---------- Button press and hover (39) ---------- */
+:root {
+  --press-hover-in: 120ms;
+  --press-hover-out: 200ms;
+  --press-dur: 80ms;
+  --press-release: 150ms;
+  --press-scale: 0.97;
+  --press-icon-scale: 0.95;
+  --press-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:is(.btn, .icon-btn, .play-btn, .pb-track) {
+  transition:
+    scale var(--press-release) var(--press-ease),
+    background-color var(--press-hover-out) ease,
+    color var(--press-hover-out) ease,
+    border-color var(--press-hover-out) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.btn, .icon-btn, .play-btn, .pb-track):hover {
+    transition-duration: var(--press-release), var(--press-hover-in), var(--press-hover-in);
+  }
+}
+:is(.btn, .icon-btn, .play-btn, .pb-track):active {
+  scale: var(--press-scale);
+  transition-duration: var(--press-dur), var(--press-hover-in), var(--press-hover-in);
+}
+:is(.icon-btn, .play-btn):active { scale: var(--press-icon-scale); }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.btn, .icon-btn, .play-btn, .pb-track):active,
+  :is(.icon-btn, .play-btn):active { scale: none; }
+}
+
+/* ---------- Menu dropdown (05) ---------- */
+:root {
+  --dropdown-open-dur: 250ms;
+  --dropdown-close-dur: 150ms;
+  --dropdown-pre-scale: 0.97;
+  --dropdown-closing-scale: 0.99;
+  --dropdown-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- Toast open / close (22) ---------- */
+:root {
+  --toast-open: 350ms;
+  --toast-close: 250ms;
+  --toast-distance: 16px;
+  --toast-blur: 2px;
+  --toast-scale: 0.97;
+  --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- Tabs sliding (16) ---------- */
+:root {
+  --tabs-dur: 250ms;
+  --tabs-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- List row enter and exit (48) ---------- */
+:root {
+  --rows-enter: 250ms;
+  --rows-exit: 150ms;
+  --rows-collapse: 200ms;
+  --rows-distance: 4px;
+  --rows-flash-dur: 1200ms;
+  --rows-flash: rgba(23, 24, 28, 0.06);
+  --rows-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------- Drawer / sheet (44) ---------- */
+:root {
+  --sheet-open-dur: 400ms;
+  --sheet-close-dur: 250ms;
+  --sheet-open-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sheet-close-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sheet-threshold: 30;
+}
+
+/* ---------- Error state shake (12) ---------- */
+:root {
+  --shake-distance: 6px;
+  --shake-overshoot: 4px;
+  --shake-dur-a: 80ms;
+  --shake-dur-b: 60ms;
+  --shake-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.is-shaking {
+  animation: t-input-shake calc(
+      var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2
+    ) linear;
+}
+@keyframes t-input-shake {
+  0%      { transform: translateX(0);                                 animation-timing-function: var(--shake-ease); }
+  28.57%  { transform: translateX(var(--shake-distance));             animation-timing-function: var(--shake-ease); }
+  57.14%  { transform: translateX(calc(var(--shake-distance) * -1)); animation-timing-function: var(--shake-ease); }
+  78.57%  { transform: translateX(var(--shake-overshoot));            animation-timing-function: var(--shake-ease); }
+  100%    { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-shaking { animation: none !important; }
+}
+
+/* ---------- Modal open / close (06) ---------- */
+:root {
+  --modal-open-dur: 250ms;
+  --modal-close-dur: 150ms;
+  --modal-scale: 0.96;
+  --modal-scale-close: 0.96;
+  --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Modal (06) sobre <dialog> nativo: mismas medidas, y el cierre también se ve sin esperar en JavaScript. */
+.dlg { opacity: 0; transform: scale(var(--modal-scale-close)); transition: opacity var(--modal-close-dur) var(--modal-ease), transform var(--modal-close-dur) var(--modal-ease), overlay var(--modal-close-dur) allow-discrete, display var(--modal-close-dur) allow-discrete; }
+.dlg[open] { opacity: 1; transform: none; transition-duration: var(--modal-open-dur); }
+@starting-style { .dlg[open] { opacity: 0; transform: scale(var(--modal-scale)); } }
+.dlg::backdrop { opacity: 0; transition: opacity var(--modal-close-dur) var(--modal-ease), overlay var(--modal-close-dur) allow-discrete, display var(--modal-close-dur) allow-discrete; }
+.dlg[open]::backdrop { opacity: 1; transition-duration: var(--modal-open-dur); }
+@starting-style { .dlg[open]::backdrop { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dlg, .dlg::backdrop { transition: none !important; } }
+
+/* ---------- Unión con RipCloud ---------- */
+/* Toast (22): entra solo al añadirse y sale con .is-leaving. */
+.toast { transition: opacity var(--toast-open) var(--toast-ease), transform var(--toast-open) var(--toast-ease), filter var(--toast-open) var(--toast-ease); }
+@starting-style { .toast { opacity: 0; transform: translateY(var(--toast-distance)) scale(var(--toast-scale)); filter: blur(var(--toast-blur)); } }
+.toast.is-leaving { opacity: 0; transform: translateY(var(--toast-distance)) scale(var(--toast-scale)); filter: blur(var(--toast-blur)); transition-duration: var(--toast-close); }
+
+/* Menu dropdown (05) sobre popover: crece desde el botón que lo abre. */
+.menu:not(.menu--sheet) { transform-origin: var(--origen, top right); transform: scale(var(--dropdown-closing-scale)); transition: opacity var(--dropdown-close-dur) var(--dropdown-ease), transform var(--dropdown-close-dur) var(--dropdown-ease), overlay var(--dropdown-close-dur) allow-discrete, display var(--dropdown-close-dur) allow-discrete; }
+.menu:not(.menu--sheet):popover-open { transform: none; transition-duration: var(--dropdown-open-dur); }
+@starting-style { .menu:not(.menu--sheet):popover-open { opacity: 0; transform: scale(var(--dropdown-pre-scale)); } }
+
+/* Drawer (44): la hoja del menú y la vista reproduciendo, con la misma curva. El gesto de arrastrar sigue mandando mientras dura. */
+.now { transition: transform var(--sheet-close-dur) var(--sheet-close-ease), overlay var(--sheet-close-dur) allow-discrete, display var(--sheet-close-dur) allow-discrete; }
+.now[open] { transition-duration: var(--sheet-open-dur); }
+.now.is-swiping, .now.is-closing { transition: none; }
+
+/* La pastilla viaja sola: la coloca transiciones.js, que añade el <span> al empezar. */
+[data-barra] { position: relative; }
+[data-barra] > :not(.t-tabs-pill) { position: relative; z-index: 1; }
+.t-tabs-pill { position: absolute; top: 0; left: 0; z-index: 0; width: 0; height: 0; border-radius: 999px; background: var(--s3); pointer-events: none; transition: transform var(--tabs-dur) var(--tabs-ease), width var(--tabs-dur) var(--tabs-ease), height var(--tabs-dur) var(--tabs-ease); }
+.auth-tab[aria-selected='true'] { background: transparent; }
+@media (prefers-reduced-motion: reduce) { .t-tabs-pill { transition: none !important; } }
+@media (forced-colors: active) { .t-tabs-pill { background: Highlight; } }
+.auth-tab { transition: color var(--tabs-dur) var(--tabs-ease); }
+
+/* List row (48): lo que se sube o se añade a la cola entra arriba. */
+@media (prefers-reduced-motion: no-preference) {
+  .queue-item { transition: background-color var(--press-hover-out) ease, opacity var(--rows-enter) var(--rows-ease), translate var(--rows-enter) var(--rows-ease); }
+  @starting-style { .queue-item { opacity: 0; translate: 0 calc(var(--rows-distance) * -1); } }
+}
+.release-card .cover { transition: transform var(--press-hover-out) var(--press-ease); }
+@media (prefers-reduced-motion: reduce) { .toast, .menu:not(.menu--sheet), .queue-item { transition: opacity var(--dropdown-close-dur) ease; transform: none !important; filter: none !important; } }

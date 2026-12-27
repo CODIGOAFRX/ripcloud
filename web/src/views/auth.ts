@@ -1,4 +1,5 @@
 import { api, errorMessage } from '../api';
+import { agitar } from '../transiciones';
 import { h } from '../dom';
 import { syncLibrary } from '../store';
 import { WaveScrubber } from '../waveform';
@@ -65,6 +66,7 @@ export function renderAuth(root: HTMLElement, onDone: () => void, initial: 'logi
         const username = user.value.trim();
         if (!username || !pass.value) {
           error.textContent = 'Escribe tu usuario y tu contraseña.';
+          agitar(submit.form?.querySelector<HTMLElement>('input'));
           (username ? pass : user).focus();
           return;
         }
@@ -78,7 +80,7 @@ export function renderAuth(root: HTMLElement, onDone: () => void, initial: 'logi
       },
     },
     h('h2', { class: 'sr-only', id: 'auth-title' }, 'Acceso'),
-    h('div', { class: 'auth-tabs', role: 'tablist', 'aria-label': 'Modo' }, tabLogin, tabReg),
+    h('div', { class: 'auth-tabs', 'data-barra': 'acceso', role: 'tablist', 'aria-label': 'Modo' }, tabLogin, tabReg),
     h('label', { class: 'field', for: 'auth-user' }, h('span', { class: 'field-label' }, 'Usuario'), user),
     h('label', { class: 'field', for: 'auth-pass' }, h('span', { class: 'field-label' }, 'Contraseña'), pass),
     hint,

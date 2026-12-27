@@ -12,7 +12,7 @@ export function toast(message: string, kind: 'info' | 'error' = 'info', ms = 420
   box.append(el);
   setTimeout(() => {
     el.classList.add('is-leaving');
-    setTimeout(() => el.remove(), 200);
+    setTimeout(() => el.remove(), 250);
   }, kind === 'error' ? ms + 2500 : ms);
 }
 
@@ -164,6 +164,8 @@ export function openMenu(anchor: HTMLElement, items: MenuItem[], label: string):
     const below = r.bottom + 4 + mh < window.innerHeight - 8;
     menu.style.left = `${left}px`;
     menu.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - mh - 4)}px`;
+    // Crece desde el botón que lo abre, también si sale hacia arriba.
+    menu.style.setProperty('--origen', `${Math.round(r.left + r.width / 2 - left)}px ${below ? '0' : '100%'}`);
   }
   anchor.setAttribute('aria-expanded', 'true');
   const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button')];

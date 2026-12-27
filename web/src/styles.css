@@ -305,11 +305,6 @@ p {
   font-size: 0.9375rem;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
-}
-
-.btn:active:not(:disabled) {
-  transform: scale(0.97);
 }
 
 .btn--primary {
@@ -369,16 +364,11 @@ p {
   border-radius: 999px;
   background: none;
   color: var(--muted);
-  transition: color 150ms ease, background-color 150ms ease, transform 160ms var(--ease-out);
 }
 
 .icon-btn:hover:not(:disabled) {
   color: var(--text);
   background: var(--s2);
-}
-
-.icon-btn:active:not(:disabled) {
-  transform: scale(0.94);
 }
 
 .icon-btn:disabled {
@@ -399,15 +389,10 @@ p {
   border-radius: 999px;
   background: var(--text);
   color: var(--accent-ink);
-  transition: transform 160ms var(--ease-out), background-color 150ms ease;
 }
 
 .play-btn:hover {
   background: #fff;
-}
-
-.play-btn:active {
-  transform: scale(0.94);
 }
 
 .play-btn--lg,
@@ -1157,7 +1142,6 @@ p {
   border-radius: var(--radius);
   background: none;
   text-align: left;
-  transition: background-color 150ms ease, transform 160ms var(--ease-out);
 }
 
 .pb-track:hover {
@@ -1584,21 +1568,6 @@ p {
   border-radius: 12px;
   background: var(--s2);
   color: var(--text);
-  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), overlay 180ms allow-discrete, display 180ms allow-discrete;
-  opacity: 0;
-  transform: scale(0.97);
-}
-
-.dlg[open] {
-  opacity: 1;
-  transform: none;
-}
-
-@starting-style {
-  .dlg[open] {
-    opacity: 0;
-    transform: scale(0.97);
-  }
 }
 
 .dlg:modal {
@@ -1764,25 +1733,12 @@ p {
   font-weight: 600;
   font-size: 0.9375rem;
   pointer-events: auto;
-  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
-}
-
-@starting-style {
-  .toast {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 
 .toast--error {
   background: #2a1614;
   color: #ffd9d4;
   border: 1px solid #5a2a25;
-}
-
-.toast.is-leaving {
-  opacity: 0;
-  transform: translateY(8px);
 }
 
 /* ───────── acceso ───────── */
@@ -1840,7 +1796,6 @@ p {
   background: none;
   color: var(--muted);
   font-weight: 700;
-  transition: background-color 180ms var(--ease-out), color 150ms ease;
 }
 
 .auth-tab[aria-selected='true'] {
@@ -2976,10 +2931,6 @@ html:active-view-transition-type(backward)::view-transition-new(main) {
 .tab:active .ico,
 .tab:active .tab-pill {
   transform: scale(0.92);
-}
-
-.pb-track:active {
-  transform: scale(0.98);
 }
 
 /* Sin la espera del doble toque en el iPhone */

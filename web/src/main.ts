@@ -1,5 +1,6 @@
 import '@fontsource-variable/hanken-grotesk';
 import './styles.css';
+import './transiciones.css';
 
 import { BASE, parseSharePath, setUnauthorizedHandler } from './api';
 import { demoUploadNotice } from './actions';
@@ -10,6 +11,7 @@ import { next, player, prev, seek, stop, syncQueue, togglePlay } from './player'
 import { mountPlayer } from './playerui';
 import { clearSession, hydrate, isDemo, onLibrary, store, syncLibrary } from './store';
 import { quotaMeter, toast } from './ui';
+import { mirar } from './transiciones';
 import { enqueue } from './uploader';
 import { renderAdmin } from './views/admin';
 import { renderAuth } from './views/auth';
@@ -250,6 +252,8 @@ setUnauthorizedHandler(() => {
   toast('Tu sesión ha caducado. Vuelve a entrar.', 'error');
   go('#/acceso');
 });
+
+mirar();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   void navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` }).catch(() => undefined);
