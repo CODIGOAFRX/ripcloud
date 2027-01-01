@@ -125,4 +125,4 @@ ripcloud/
 
 ## Licencia
 
-MIT © Pedro Gómez
+MIT © 2027 Pedro Gómez
